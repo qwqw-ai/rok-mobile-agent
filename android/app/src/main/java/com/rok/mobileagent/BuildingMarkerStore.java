@@ -14,9 +14,11 @@ public final class BuildingMarkerStore {
         public final String id;
         public final float x, y;
         public final int screenWidth, screenHeight;
-        Marker(String id,float x,float y,int screenWidth,int screenHeight) {
+        public final long screenshotMtime;
+        Marker(String id,float x,float y,int screenWidth,int screenHeight,long screenshotMtime) {
             this.id=id;this.x=x;this.y=y;
             this.screenWidth=screenWidth;this.screenHeight=screenHeight;
+            this.screenshotMtime=screenshotMtime;
         }
     }
     private BuildingMarkerStore() {}
@@ -27,13 +29,13 @@ public final class BuildingMarkerStore {
         if(BuildingCatalog.get(id)==null) throw new IllegalArgumentException("Unknown building");
         return new File(new File(ctx.getFilesDir(),"templates"),"marker_"+id+".png");
     }
-    public static void save(Context ctx,String id,int px,int py,int width,int height) {
+    public static void save(Context ctx,String id,int px,int py,int width,int height,long screenshotMtime) {
         if(BuildingCatalog.get(id)==null || width<1 || height<1
                 || px<0 || px>=width || py<0 || py>=height)
             throw new IllegalArgumentException("Invalid marker");
-        String value=String.format(Locale.US,"%.6f,%.6f,%d,%d",
+        String value=String.format(Locale.US,"%.6f,%.6f,%d,%d,%d",
                 MarkerGeometry.normalized(px,width),
-                MarkerGeometry.normalized(py,height),width,height);
+                MarkerGeometry.normalized(py,height),width,height,screenshotMtime);
         prefs(ctx).edit().putString(PREFIX+id,value).apply();
     }
     public static Marker get(Context ctx,String id) {
@@ -42,12 +44,13 @@ public final class BuildingMarkerStore {
         if(raw==null) return null;
         try {
             String[] parts=raw.split(",");
-            if(parts.length!=4) return null;
+            if(parts.length!=5) return null;
             float x=Float.parseFloat(parts[0]),y=Float.parseFloat(parts[1]);
             int w=Integer.parseInt(parts[2]),h=Integer.parseInt(parts[3]);
+            long capture=Long.parseLong(parts[4]);
             if(!Float.isFinite(x)||!Float.isFinite(y)||x<0f||y<0f
                     ||x>1f||y>1f||w<100||h<100) return null;
-            return new Marker(id,x,y,w,h);
+            return new Marker(id,x,y,w,h,capture);
         } catch (RuntimeException invalid) {return null;}
     }
     public static List<Marker> all(Context ctx) {
