@@ -1,10 +1,12 @@
-name: Build RoK Mobile Agent v0.1.9
-run-name: RoK Mobile Agent v0.1.9
+name: Build RoK Mobile Agent v0.2.0
+run-name: RoK Mobile Agent v0.2.0
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+      - refactor/0.2.0
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -25,89 +27,41 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Extract project
-        run: unzip -q RoK_Mobile_Agent_0_1_Source.zip -d project
-
-      - name: Apply earlier fixes
+      - name: Verify standalone source structure
         run: |
-          python3 patch_agent.py project/app/src/main/java/com/rok/mobileagent/AgentAccessibilityService.java
-          python3 patch_recognition_v012.py project
+          test -f android/app/build.gradle
+          test -f android/app/src/main/java/com/rok/mobileagent/vision/ScreenDecisionEngine.java
+          test ! -e RoK_Mobile_Agent_0_1_Source.zip
 
-      - name: Add illumination-resistant matcher
-        run: |
-          cp v013/IlluminationMatcher.java project/app/src/main/java/com/rok/mobileagent/IlluminationMatcher.java
-          sed -i 's/PixelMatcher.findBottomLeftButton/IlluminationMatcher.findBottomLeftButton/' project/app/src/main/java/com/rok/mobileagent/ScreenMatcher.java
-          python3 prepare_version.py project 0.1.9 10
+      - name: Run vision, recommendations, task and diagnostics tests
+        run: bash scripts/run_unit_tests.sh
 
-      - name: Add read-only screen detection
-        run: python3 v014/patch_state_v014.py project
-
-      - name: Add read-only menu recognition
-        run: python3 v015/patch_menus_v015.py project
-
-      - name: Add opt-in floating game control
-        run: python3 v016/patch_overlay_v016.py project
-
-      - name: Install original launcher icon and polish UI
-        run: python3 v017/patch_icon_v017.py project
-
-      - name: Add compact overlay and safe recommendations
-        run: python3 v018/patch_v018.py project
-
-      - name: Recognize named building templates
-        run: python3 v019/patch_v019.py project
-
-      - name: Test named building classifier
-        run: |
-          mkdir -p /tmp/rok-building-tests
-          javac -d /tmp/rok-building-tests project/app/src/main/java/com/rok/mobileagent/NamedBuilding.java v019/NamedBuildingTest.java
-          java -cp /tmp/rok-building-tests NamedBuildingTest
-
-      - name: Test recommendation rules
-        run: |
-          mkdir -p /tmp/rok-recommendation-tests
-          javac -d /tmp/rok-recommendation-tests project/app/src/main/java/com/rok/mobileagent/RecommendationEngine.java v018/RecommendationEngineTest.java
-          java -cp /tmp/rok-recommendation-tests RecommendationEngineTest
-
-      - name: Test popup classification
-        run: |
-          mkdir -p /tmp/rok-menu-tests
-          javac -d /tmp/rok-menu-tests project/app/src/main/java/com/rok/mobileagent/MenuScreenDetector.java v015/MenuScreenDetectorTest.java
-          java -cp /tmp/rok-menu-tests MenuScreenDetectorTest
-
-      - name: Test screen classification
-        run: |
-          mkdir -p /tmp/rok-screen-tests
-          javac -d /tmp/rok-screen-tests project/app/src/main/java/com/rok/mobileagent/GameScreenDetector.java v014/GameScreenDetectorTest.java
-          java -cp /tmp/rok-screen-tests GameScreenDetectorTest
-
-      - name: Check navigation matcher
-        run: |
-          mkdir -p /tmp/rok-tests
-          javac -d /tmp/rok-tests project/app/src/main/java/com/rok/mobileagent/PixelMatcher.java project/app/src/main/java/com/rok/mobileagent/IlluminationMatcher.java v013/LightingMatcherTest.java project/tests/PixelMatcherTest.java
-          java -cp /tmp/rok-tests PixelMatcherTest
-          java -cp /tmp/rok-tests LightingMatcherTest
-
-      - name: Verify Android compilation
-        working-directory: project
+      - name: Compile standalone Android project
+        working-directory: android
         run: gradle --no-daemon assembleDebug
 
-      - name: Require private signing secret
+      - name: Verify permanent signing secret
+        if: github.ref == 'refs/heads/main'
         env:
           ROK_SIGNING_PASSPHRASE: ${{ secrets.ROK_SIGNING_PASSPHRASE }}
         run: |
           if [ -z "$ROK_SIGNING_PASSPHRASE" ]; then
-            echo "::error title=Signing setup needed::Create the ROK_SIGNING_PASSPHRASE repository Actions secret before publishing a signed APK."
+            echo "::error::ROK_SIGNING_PASSPHRASE is required for release."
             exit 1
           fi
 
-      - name: Restore permanent release signing key
+      - name: Restore permanent signing identity
+        if: github.ref == 'refs/heads/main'
         env:
           ROK_SIGNING_PASSPHRASE: ${{ secrets.ROK_SIGNING_PASSPHRASE }}
         run: |
-          base64 -d signing/rok-mobile-agent.p12.enc.b64 | openssl enc -d -aes-256-cbc -pbkdf2 -iter 250000 -md sha256 -out project/app/rok-release.p12 -pass env:ROK_SIGNING_PASSPHRASE
-          keytool -list -storetype PKCS12 -keystore project/app/rok-release.p12 -storepass "$ROK_SIGNING_PASSPHRASE" >/dev/null
-          cat >> project/app/build.gradle <<'GRADLE'
+          set -euo pipefail
+          base64 -d signing/rok-mobile-agent.p12.enc.b64 |
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 250000 -md sha256 \
+              -out android/app/rok-release.p12 -pass env:ROK_SIGNING_PASSPHRASE
+          keytool -list -storetype PKCS12 -keystore android/app/rok-release.p12 \
+            -storepass "$ROK_SIGNING_PASSPHRASE" >/dev/null
+          cat >> android/app/build.gradle <<'GRADLE'
           android {
               signingConfigs {
                   durable {
@@ -126,34 +80,43 @@ jobs:
           }
           GRADLE
 
-      - name: Build signed APK v0.1.9
-        working-directory: project
+      - name: Build signed APK
+        if: github.ref == 'refs/heads/main'
+        working-directory: android
         env:
           ROK_SIGNING_PASSPHRASE: ${{ secrets.ROK_SIGNING_PASSPHRASE }}
         run: gradle --no-daemon assembleRelease
 
-      - name: Verify signature and name APK
+      - name: Verify unchanged signer and version
+        if: github.ref == 'refs/heads/main'
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs --verbose project/app/build/outputs/apk/release/app-release.apk | tee /tmp/rok_signer.txt
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs --verbose "$APK" | tee /tmp/rok_signer.txt
           grep -F 'Signer #1 certificate SHA-256 digest: eec75622f57c1a1bdd35d4cd5cbf9489cc1a9b8a1401236f4aad372f590d85bf' /tmp/rok_signer.txt
-          mv project/app/build/outputs/apk/release/app-release.apk project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "versionCode='11' versionName='0.2.0'"
+          mv "$APK" android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk
 
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
         with:
-          name: RoK-Mobile-Agent-v0.1.9-signed
-          path: project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk
+          name: RoK-Mobile-Agent-v0.2.0-signed
+          path: android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk
           if-no-files-found: error
 
       - name: Publish signed GitHub prerelease
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.1.9 >/dev/null 2>&1; then
-            echo "Release v0.1.9 already exists. Leaving the existing APK untouched."
+          set -euo pipefail
+          if gh release view v0.2.0 >/dev/null 2>&1; then
+            echo "v0.2.0 exists; not overwriting an already published APK."
           else
-            gh release create v0.1.9 project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk \
+            gh release create v0.2.0 \
+              android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk \
               --target "$GITHUB_SHA" \
-              --title "RoK Mobile Agent v0.1.9" \
-              --notes-file RELEASE_NOTES_v0.1.9.md \
+              --title "RoK Mobile Agent v0.2.0" \
+              --notes-file RELEASE_NOTES_v0.2.0.md \
               --prerelease
           fi
