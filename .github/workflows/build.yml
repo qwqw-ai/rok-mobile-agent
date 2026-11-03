@@ -1,10 +1,13 @@
-
-name: Build RoK APK
+name: Build RoK Mobile Agent v0.1.1
+run-name: RoK Mobile Agent v0.1.1
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -32,12 +35,32 @@ jobs:
       - name: Improve button matching reliability
         run: python3 patch_agent.py project/app/src/main/java/com/rok/mobileagent/AgentAccessibilityService.java
 
+      - name: Set Android app version v0.1.1
+        run: python3 prepare_version.py project 0.1.1 2
+
       - name: Build APK
         working-directory: project
         run: gradle --no-daemon assembleDebug
 
+      - name: Name APK with version
+        run: mv project/app/build/outputs/apk/debug/app-debug.apk project/app/build/outputs/apk/debug/RoK_Mobile_Agent_v0.1.1.apk
+
       - uses: actions/upload-artifact@v4
         with:
-          name: RoK-Mobile-Agent-APK
-          path: project/app/build/outputs/apk/debug/app-debug.apk
+          name: RoK-Mobile-Agent-v0.1.1
+          path: project/app/build/outputs/apk/debug/RoK_Mobile_Agent_v0.1.1.apk
           if-no-files-found: error
+
+      - name: Publish versioned GitHub prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v0.1.1 >/dev/null 2>&1; then
+            echo "GitHub Release v0.1.1 already exists; leaving it unchanged."
+          else
+            gh release create v0.1.1 project/app/build/outputs/apk/debug/RoK_Mobile_Agent_v0.1.1.apk \
+              --target "$GITHUB_SHA" \
+              --title "RoK Mobile Agent v0.1.1" \
+              --notes-file RELEASE_NOTES_v0.1.1.md \
+              --prerelease
+          fi
