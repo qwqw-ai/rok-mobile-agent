@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.0", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.1", 24, Color.rgb(22, 39, 61));
         title.setTypeface(null, 1);
         main.addView(title);
         main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));

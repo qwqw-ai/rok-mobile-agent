@@ -1,11 +1,11 @@
-name: Build RoK Mobile Agent v0.2.0
-run-name: RoK Mobile Agent v0.2.0
+name: Build RoK Mobile Agent v0.2.1
+run-name: RoK Mobile Agent v0.2.1
 
 on:
   push:
     branches:
       - main
-      - refactor/0.2.0
+      - feature/0.2.1-building-titles
   workflow_dispatch:
 
 permissions:
@@ -94,14 +94,14 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs --verbose "$APK" | tee /tmp/rok_signer.txt
           grep -F 'Signer #1 certificate SHA-256 digest: eec75622f57c1a1bdd35d4cd5cbf9489cc1a9b8a1401236f4aad372f590d85bf' /tmp/rok_signer.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "versionCode='11' versionName='0.2.0'"
-          mv "$APK" android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "versionCode='12' versionName='0.2.1'"
+          mv "$APK" android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.1.apk
 
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
-          name: RoK-Mobile-Agent-v0.2.0-signed
-          path: android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk
+          name: RoK-Mobile-Agent-v0.2.1-signed
+          path: android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.1.apk
           if-no-files-found: error
 
       - name: Publish signed GitHub prerelease
@@ -110,13 +110,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if gh release view v0.2.0 >/dev/null 2>&1; then
-            echo "v0.2.0 exists; not overwriting an already published APK."
+          if gh release view v0.2.1 >/dev/null 2>&1; then
+            echo "v0.2.1 exists; not overwriting an already published APK."
           else
-            gh release create v0.2.0 \
-              android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.0.apk \
+            gh release create v0.2.1 \
+              android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.1.apk \
               --target "$GITHUB_SHA" \
-              --title "RoK Mobile Agent v0.2.0" \
-              --notes-file RELEASE_NOTES_v0.2.0.md \
+              --title "RoK Mobile Agent v0.2.1" \
+              --notes-file RELEASE_NOTES_v0.2.1.md \
               --prerelease
           fi
