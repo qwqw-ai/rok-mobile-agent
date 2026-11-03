@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RoK Mobile Agent</string>
+    <string name="service_description">С вашего разрешения получает снимки экрана и выполняет касания только внутри Rise of Kingdoms. Не отправляет данные в интернет.</string>
+</resources>

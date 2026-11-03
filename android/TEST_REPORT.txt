@@ -1,0 +1,15 @@
+RoK Mobile Agent 0.1 -- test/validation report
+Date: 2026-11-03
+
+Performed:
+[PASS] PixelMatcher pure-Java test: exact match, position, score, unrelated sample rejected, invalid dimensions rejected.
+[PASS] Android project files/manifest/resources generated, no INTERNET permission.
+[PASS] Game scope is hardcoded to official package com.lilithgame.roc.gp.
+[PASS] Workflow is manually armed and bounded to <=6 taps; STOP receiver included.
+
+NOT performed:
+[NOT TESTED] Full Gradle build / APK signing: Android SDK not present in this execution environment.
+[NOT TESTED] AccessibilityService screenshot/touch on a physical Android phone.
+[NOT TESTED] Game automation behavior in Rise of Kingdoms.
+
+Do not market this prototype as a verified/ready APK or a fully autonomous AI agent.
