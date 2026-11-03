@@ -32,18 +32,30 @@ public final class ScreenDecisionEngine {
     public static Decision resolve(float map, float city, boolean hasMap, boolean hasCity,
                                    float profile, float building, float dialog,
                                    String namedBuilding, float namedScore, float runnerUp) {
+        return resolve(map,city,hasMap,hasCity,profile,building,dialog,
+                namedBuilding,namedScore,runnerUp,false,null);
+    }
+
+    public static Decision resolve(float map, float city, boolean hasMap, boolean hasCity,
+                                   float profile, float building, float dialog,
+                                   String namedBuilding, float namedScore, float runnerUp,
+                                   boolean titleVerified, String runnerName) {
         MenuScreenDetector.Screen menu = MenuScreenDetector.classify(profile, building, dialog);
 
         // A specific building is separate evidence from the generic "building"
         // and "dialog" classifiers, which both score highly on common blue windows.
         boolean named = NamedBuilding.isBuildingName(namedBuilding)
-                && NamedBuilding.confident(namedScore, runnerUp, profile, dialog)
+                && NamedBuilding.confident(namedScore,
+                        titleVerified ? -1f : runnerUp, profile, dialog)
                 && (building >= .90f || namedScore >= .975f);
         if (named) {
             String object = NamedBuilding.displayName(namedBuilding);
             return new Decision(Kind.BUILDING, object, "МЕНЮ ЗДАНИЯ — " + object,
-                    "Определено по отдельному образцу " + namedBuilding
-                            + "; общий шаблон окна не блокирует распознанное здание.",
+                    titleVerified
+                            ? "Отличительный заголовок подтвердил " + namedBuilding
+                                + " при близких совпадениях разных зданий."
+                            : "Определено по отдельному образцу " + namedBuilding
+                                + "; конкурирующие здания значительно уступают.",
                     namedScore);
         }
 
@@ -52,8 +64,7 @@ public final class ScreenDecisionEngine {
                     "Совпадение с обученным заголовком профиля.", profile);
         if (menu == MenuScreenDetector.Screen.BUILDING)
             return new Decision(Kind.BUILDING, "", "МЕНЮ ЗДАНИЯ",
-                    namedBuilding == null ? "Тип окна распознан; конкретное здание не обучено."
-                            : "Конкретный образец не прошёл проверку уверенности.",
+                    rejectionReason(namedBuilding,namedScore,runnerName,runnerUp,titleVerified),
                     building);
         if (menu == MenuScreenDetector.Screen.DIALOG)
             return new Decision(Kind.DIALOG, "", "ДИАЛОГОВОЕ ОКНО",
@@ -61,9 +72,7 @@ public final class ScreenDecisionEngine {
 
         if (menu == MenuScreenDetector.Screen.UNCERTAIN)
             return new Decision(Kind.UNKNOWN, "", "НЕИЗВЕСТНО (возможное меню)",
-                    namedBuilding == null ? "Общие шаблоны меню противоречат друг другу."
-                            : "Кандидат " + namedBuilding
-                                    + " отклонён из-за слабого или противоречивого совпадения.",
+                    rejectionReason(namedBuilding,namedScore,runnerName,runnerUp,titleVerified),
                     max(profile, building, dialog));
 
         GameScreenDetector.Screen nav =
@@ -77,6 +86,26 @@ public final class ScreenDecisionEngine {
         return new Decision(Kind.UNKNOWN, "", "НЕИЗВЕСТНО",
                 "Не хватило достоверных совпадений для определения игрового экрана.",
                 max(map, city, profile, building, dialog));
+    }
+
+    private static String rejectionReason(String name, float score,
+                                          String competing, float competitorScore,
+                                          boolean titleVerified) {
+        if (name == null) return "Нет уверенно распознанного конкретного здания.";
+        if (competing != null && score - competitorScore < NamedBuilding.MIN_MARGIN
+                && !titleVerified) {
+            return String.format(java.util.Locale.US,
+                    "Неоднозначно: %s %.3f и %s %.3f (разница %.3f). "
+                    + "Сохрани уникальный заголовок как id_%s или id_%s.",
+                    name,score,competing,competitorScore,score-competitorScore,
+                    templateId(name),templateId(competing));
+        }
+        return "Образец " + name + " не прошёл проверку уверенности или типа окна.";
+    }
+    private static String templateId(String name) {
+        String id=name.toLowerCase(java.util.Locale.ROOT);
+        if(id.startsWith("building_"))id=id.substring("building_".length());
+        return id.equals("cityhall")?"townhall":id;
     }
 
     private static float max(float... values) {

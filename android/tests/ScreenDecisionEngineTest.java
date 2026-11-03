@@ -26,6 +26,21 @@ public final class ScreenDecisionEngineTest {
                 null,-1,-1),"unknown");
         eq(Kind.UNKNOWN,ScreenDecisionEngine.resolve(-1,-1,true,true,.93f,.92f,.91f,
                 null,-1,-1),"ambiguous popup");
-        System.out.println("ScreenDecisionEngine: 8 cases passed");
+        // Field report from v0.2.0: TownHall .976 vs second building .969.
+        // Without unique title evidence this MUST remain unnamed.
+        ScreenDecisionEngine.Decision ambiguous =
+            ScreenDecisionEngine.resolve(-1,-1,true,true,.797f,.984f,.890f,
+                    "townhall",.976f,.969f,false,"tavern");
+        eq(Kind.BUILDING,ambiguous,"ambiguous generic building");
+        if (ambiguous.label.contains("РАТУША")) throw new AssertionError("Guessed TownHall");
+        if (!ambiguous.reason.contains("tavern") || !ambiguous.reason.contains("id_townhall"))
+            throw new AssertionError("Missing competing candidate diagnosis");
+        // Strong independent title evidence permits identification even with close base scores.
+        ScreenDecisionEngine.Decision resolved =
+            ScreenDecisionEngine.resolve(-1,-1,true,true,.797f,.984f,.890f,
+                    "townhall",.976f,.969f,true,"tavern");
+        eq(Kind.BUILDING,resolved,"confirmed TownHall");
+        if (!resolved.label.contains("РАТУША"))throw new AssertionError("Header was ignored");
+        System.out.println("ScreenDecisionEngine: 10 cases passed");
     }
 }
