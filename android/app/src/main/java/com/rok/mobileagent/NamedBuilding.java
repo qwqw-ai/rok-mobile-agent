@@ -27,6 +27,9 @@ public final class NamedBuilding {
             case "hospital":
             case "stable":
             case "archeryrange":
+            case "range":
+            case "workshop":
+            case "camp":
                 return true;
             default: return false;
         }
@@ -46,7 +49,10 @@ public final class NamedBuilding {
             case "barracks": return "КАЗАРМЫ";
             case "hospital": return "ГОСПИТАЛЬ";
             case "stable": return "КОНЮШНЯ";
-            case "archeryrange": return "СТРЕЛЬБИЩЕ";
+            case "archeryrange":
+            case "range": return "СТРЕЛЬБИЩЕ";
+            case "workshop": return "МАСТЕРСКАЯ";
+            case "camp": return "ЛАГЕРЬ";
             default: return raw.replace('_', ' ').toUpperCase(Locale.ROOT);
         }
     }

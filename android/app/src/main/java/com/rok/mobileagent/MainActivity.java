@@ -67,7 +67,7 @@ public final class MainActivity extends Activity {
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.1", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.2", 24, Color.rgb(22, 39, 61));
         title.setTypeface(null, 1);
         main.addView(title);
         main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));
@@ -137,7 +137,8 @@ public final class MainActivity extends Activity {
         main.addView(text("Для конкретных зданий сохраняй Tavern, townhall или building_*. "
                 + "Когда два здания дают похожие оценки, выдели только надпись в шапке "
                 + "окна и сохрани её как id_townhall или id_tavern. "
-                + "Это дополнительный образец, старые не удаляй. "
+                + "Программа также анализирует первое слово на уже обученных образцах "
+                + "полного окна. Это дополнительный образец, старые не удаляй. "
                 + "После сохранения нажми «Анализ + совет».",
                 12, Color.DKGRAY));
         main.addView(text("Для определения меню сохрани отдельные образцы с именами profile "

@@ -164,7 +164,7 @@ public final class FloatingPanel {
             root.addView(scroll, menuParams);
             scroll.setVisibility(View.GONE);
 
-            panel.addView(text("RoK Agent 0.2.1", 12, Color.rgb(255, 215, 123)));
+            panel.addView(text("RoK Agent 0.2.2", 12, Color.rgb(255, 215, 123)));
             stateText = text("Ещё не проверен", 12, Color.WHITE);
             stateText.setSingleLine(true);
             stateText.setEllipsize(android.text.TextUtils.TruncateAt.END);

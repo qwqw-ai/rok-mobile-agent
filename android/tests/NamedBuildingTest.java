@@ -9,6 +9,12 @@ public final class NamedBuildingTest {
         require(NamedBuilding.isBuildingName("building_tavern"), "prefixed Tavern");
         require(NamedBuilding.isBuildingName("building_townhall"), "Town Hall template");
         require(NamedBuilding.isBuildingName("Farm"), "farm alias");
+        require(NamedBuilding.isBuildingName("workshop"), "workshop alias");
+        require(NamedBuilding.isBuildingName("range"), "range alias");
+        require(NamedBuilding.isBuildingName("camp"), "camp alias");
+        require("МАСТЕРСКАЯ".equals(NamedBuilding.displayName("workshop")), "workshop display");
+        require("СТРЕЛЬБИЩЕ".equals(NamedBuilding.displayName("range")), "range display");
+        require("ЛАГЕРЬ".equals(NamedBuilding.displayName("camp")), "camp display");
         require(!NamedBuilding.isBuildingName("map"), "navigation is not a building");
         require(!NamedBuilding.isBuildingName("confirm"), "arbitrary button excluded");
         require(!NamedBuilding.isBuildingName("building_"), "empty building name excluded");
@@ -20,6 +26,6 @@ public final class NamedBuildingTest {
         require(!NamedBuilding.confident(.970f, .50f, .950f, .50f), "profile conflict rejected");
         require(!NamedBuilding.confident(.970f, .50f, .50f, .952f), "dialog conflict rejected");
         require(!NamedBuilding.confident(Float.NaN, .50f, .50f, .50f), "NaN rejected");
-        System.out.println("NamedBuilding: 15 tests passed");
+        System.out.println("NamedBuilding: 21 tests passed");
     }
 }
