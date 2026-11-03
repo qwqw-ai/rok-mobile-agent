@@ -57,9 +57,9 @@ replace_once(activity,
                 .getString("recommendation_reason", "Рекомендация появится после нового снимка.");
         recommendationView.setText("Совет: " + adviceTitle + "\\n" + adviceReason);''')
 replace_once(activity,
-    '''        main.addView(text("Панель работает через уже включённый сервис специальных возможностей, "''',
+    '''        main.addView(text("Нажми RoK поверх игры, чтобы открыть меню: "''',
     '''        main.addView(text("Компактная панель обновлена в v0.1.8. Нажми «Анализ + совет», "
                 + "чтобы получить свежий снимок и рекомендацию без игровых действий.",
                 12, Color.DKGRAY));
-        main.addView(text("Панель работает через уже включённый сервис специальных возможностей, "''')
+        main.addView(text("Нажми RoK поверх игры, чтобы открыть меню: "''')
 print("v0.1.8 compact overlay and read-only recommendations added")
