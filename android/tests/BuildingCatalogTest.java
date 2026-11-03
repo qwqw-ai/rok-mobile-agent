@@ -17,6 +17,11 @@ public final class BuildingCatalogTest {
         yes(BuildingCatalog.canonical("unknown_building")==null,"unknown building excluded");
         a[0]=null;
         yes(BuildingCatalog.entries()[0]!=null,"catalog snapshot immutable");
-        System.out.println("BuildingCatalog: 10 cases passed");
+        java.util.Set<String> icons=new java.util.HashSet<>();
+        for(BuildingCatalog.Entry entry:BuildingCatalog.entries()) {
+            yes(entry.icon!=null && !entry.icon.isEmpty(),"icon missing for "+entry.id);
+            yes(icons.add(entry.icon),"duplicate icon for "+entry.id);
+        }
+        System.out.println("BuildingCatalog: 10 cases plus unique icons passed");
     }
 }
