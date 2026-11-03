@@ -12,6 +12,7 @@ public final class NamedBuilding {
 
     public static boolean isBuildingName(String name) {
         if (name == null || name.length() > 54) return false;
+        if (BuildingCatalog.canonical(name) != null) return true;
         String lower = name.toLowerCase(Locale.ROOT);
         if (lower.startsWith("building_") && lower.length() > 9) {
             return lower.substring(9).matches("[a-z0-9_]{2,40}");
@@ -37,6 +38,8 @@ public final class NamedBuilding {
 
     public static String displayName(String name) {
         if (name == null || !isBuildingName(name)) return "НЕИЗВЕСТНО";
+        BuildingCatalog.Entry catalog=BuildingCatalog.get(name);
+        if (catalog != null) return catalog.label.toUpperCase(Locale.ROOT);
         String raw = name.toLowerCase(Locale.ROOT);
         if (raw.startsWith("building_")) raw = raw.substring(9);
         switch (raw) {

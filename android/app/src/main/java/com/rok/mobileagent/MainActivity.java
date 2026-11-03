@@ -40,6 +40,9 @@ public final class MainActivity extends Activity {
     private TextView recommendationView;
     private TextView diagnosticView;
     private TextView templateList;
+    private TextView catalogSelectionView;
+    private final List<Button> catalogButtons = new ArrayList<>();
+    private String selectedBuildingId = "townhall";
     private RegionSelectorView cropView;
     private EditText nameField;
     private EditText stepsField;
@@ -67,7 +70,7 @@ public final class MainActivity extends Activity {
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.2", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.3", 24, Color.rgb(22, 39, 61));
         title.setTypeface(null, 1);
         main.addView(title);
         main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));
@@ -93,7 +96,7 @@ public final class MainActivity extends Activity {
                     .putBoolean("overlay_enabled", false).apply();
             toast("Плавающая кнопка отключена");
         }));
-        main.addView(text("Плавающая панель v0.2.0. Нажми «Анализ + совет», "
+        main.addView(text("Плавающая панель. Нажми «Анализ + совет», "
                 + "чтобы получить свежий снимок и рекомендацию без игровых действий.",
                 12, Color.DKGRAY));
         main.addView(text("Нажми RoK поверх игры, чтобы открыть меню: "
@@ -133,6 +136,33 @@ public final class MainActivity extends Activity {
                 + "Доступ даётся вручную и может быть отключён в настройках Android.", 13, Color.DKGRAY));
         main.addView(space(14));
 
+        main.addView(heading("Каталог зданий"));
+        main.addView(text("Выбери здание из каталога, открой его игровое меню и сделай снимок. "
+                + "Выдели только надпись с названием в верхней части окна: "
+                + "нажимать на саму игру при обучении не нужно.",
+                12, Color.DKGRAY));
+        for (BuildingCatalog.Entry[] all = BuildingCatalog.entries(), batch = all;
+                batch != null; batch = null) {
+            for (int i=0; i<all.length; i+=2) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                for (int j=i; j<Math.min(i+2,all.length); j++) {
+                    BuildingCatalog.Entry entry=all[j];
+                    Button item=button(entry.label, () -> selectBuilding(entry.id));
+                    item.setTag(entry.id);
+                    item.setTextSize(12);
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(58),1);
+                    lp.setMargins(dp(2),dp(2),dp(2),dp(2));
+                    row.addView(item,lp);
+                    catalogButtons.add(item);
+                }
+                main.addView(row);
+            }
+        }
+        catalogSelectionView=text("Выбрано: Ратуша",13,Color.rgb(28,52,80));
+        main.addView(catalogSelectionView);
+        main.addView(space(12));
+
         main.addView(heading("Снимок и обучение кнопок / меню"));
         main.addView(text("Для конкретных зданий сохраняй Tavern, townhall или building_*. "
                 + "Когда два здания дают похожие оценки, выдели только надпись в шапке "
@@ -167,6 +197,15 @@ public final class MainActivity extends Activity {
         nameField.setSelectAllOnFocus(true);
         main.addView(nameField);
         main.addView(button("3. Сохранить выделенную кнопку", this::saveTemplate));
+        main.addView(button("Сохранить название выбранного здания", () ->
+                saveTemplateNamed("id_" + selectedBuildingId, true)));
+        main.addView(button("Сохранить уникальную деталь здания", () ->
+                saveTemplateNamed("building_" + selectedBuildingId, false)));
+        main.addView(text("Для названия выделяй только слово «Ратуша», «Таверна» и т. п. "
+                + "Высота выделенной области — не менее 22 пикселей. "
+                + "Для уникальной детали выбирай отличительную часть здания, "
+                + "но не общую рамку окна. Ранее обученные шаблоны сохраняются.",
+                12, Color.DKGRAY));
         templateList = text("Сохранённых образцов пока нет", 12, Color.DKGRAY);
         main.addView(templateList);
         main.addView(space(16));
@@ -250,13 +289,54 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void selectBuilding(String id) {
+        if (BuildingCatalog.get(id) == null) return;
+        selectedBuildingId=id;
+        updateCatalogControls();
+    }
+
+    private void updateCatalogControls() {
+        if (catalogSelectionView == null) return;
+        for (Button b : catalogButtons) {
+            String id=(String)b.getTag();
+            BuildingCatalog.Entry entry=BuildingCatalog.get(id);
+            boolean active=id.equals(selectedBuildingId);
+            boolean title=new File(new File(getFilesDir(),"templates"),
+                    entry.titleTemplate()+".png").isFile();
+            boolean full=new File(new File(getFilesDir(),"templates"),
+                    entry.featureTemplate()+".png").isFile();
+            b.setText((active?"● ":"") + entry.label + (title?" ✓":full?" ·":""));
+            b.setTextColor(active?Color.WHITE:Color.rgb(30,45,62));
+            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    active ? Color.rgb(39,95,153) : Color.rgb(221,233,242)));
+        }
+        BuildingCatalog.Entry current=BuildingCatalog.get(selectedBuildingId);
+        File folder=new File(getFilesDir(),"templates");
+        boolean hasTitle=new File(folder,current.titleTemplate()+".png").isFile();
+        boolean hasDetail=new File(folder,current.featureTemplate()+".png").isFile()
+                || new File(folder,current.id+".png").isFile();
+        catalogSelectionView.setText("Выбрано: "+current.label
+                +"\nНазвание: "+(hasTitle?"обучено ✓":"не обучено")
+                +" • Деталь: "+(hasDetail?"сохранена":"не сохранена")
+                +"\nСохраняй название отдельно — другие здания не должны его заменять.");
+    }
+
     private void saveTemplate() {
         String name = nameField.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+        saveTemplateNamed(name,false);
+    }
+
+    private void saveTemplateNamed(String name,boolean title) {
         if (!name.matches("[a-z0-9_-]{1,25}")) {
             toast("Имя: 1–25 латинских букв, цифр, _ или -"); return;
         }
-        Bitmap selected = cropView.getSelectedCrop();
-        if (selected == null) { toast("Выдели область не меньше 40×40 пикселей"); return; }
+        Bitmap selected = title
+                ? cropView.getSelectedCrop(48,22)
+                : cropView.getSelectedCrop();
+        if (selected == null) {
+            toast(title ? "Выдели надпись размером минимум 48×22 пикселя"
+                    : "Выдели область не меньше 40×40 пикселей"); return;
+        }
         File dir = new File(getFilesDir(), "templates");
         if (!dir.exists() && !dir.mkdirs()) { toast("Не удалось создать папку"); return; }
         File target = new File(dir, name + ".png");
@@ -264,6 +344,7 @@ public final class MainActivity extends Activity {
             selected.compress(Bitmap.CompressFormat.PNG, 100, out);
             toast("Образец «" + name + "» сохранён!");
             updateTemplateList();
+            updateCatalogControls();
         } catch (Exception e) { toast("Ошибка: " + e.getMessage()); }
         finally { selected.recycle(); }
     }
@@ -335,6 +416,7 @@ public final class MainActivity extends Activity {
             }
         }
         updateTemplateList();
+        updateCatalogControls();
     }
 
     private void updateTemplateList() {

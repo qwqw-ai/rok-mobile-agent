@@ -98,6 +98,10 @@ public final class RegionSelectorView extends View {
     }
 
     public Bitmap getSelectedCrop() {
+        return getSelectedCrop(40,40);
+    }
+
+    public Bitmap getSelectedCrop(int minWidth,int minHeight) {
         if (screenshot == null || !selected || imageBounds.width() < 1) return null;
         float fx = screenshot.getWidth() / imageBounds.width();
         float fy = screenshot.getHeight() / imageBounds.height();
@@ -109,7 +113,7 @@ public final class RegionSelectorView extends View {
         top = Math.max(0, Math.min(screenshot.getHeight() - 1, top));
         right = Math.max(left + 1, Math.min(screenshot.getWidth(), right));
         bottom = Math.max(top + 1, Math.min(screenshot.getHeight(), bottom));
-        if (right - left < 40 || bottom - top < 40) return null;
+        if (right - left < minWidth || bottom - top < minHeight) return null;
         return Bitmap.createBitmap(screenshot, left, top, right - left, bottom - top);
     }
 }
