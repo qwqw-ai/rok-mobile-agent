@@ -134,9 +134,11 @@ public final class MainActivity extends Activity {
         main.addView(space(14));
 
         main.addView(heading("Снимок и обучение кнопок / меню"));
-        main.addView(text("Для конкретных зданий сохраняй образцы как Tavern "
-                + "или building_tavern / building_townhall / building_farm. "
-                + "После сохранения обязательно нажми «Анализ + совет».",
+        main.addView(text("Для конкретных зданий сохраняй Tavern, townhall или building_*. "
+                + "Когда два здания дают похожие оценки, выдели только надпись в шапке "
+                + "окна и сохрани её как id_townhall или id_tavern. "
+                + "Это дополнительный образец, старые не удаляй. "
+                + "После сохранения нажми «Анализ + совет».",
                 12, Color.DKGRAY));
         main.addView(text("Для определения меню сохрани отдельные образцы с именами profile "
                 + "(заголовок профиля правителя), building (уникальный заголовок здания) "

@@ -23,6 +23,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import com.rok.mobileagent.vision.BuildingTitleEvidence;
 import com.rok.mobileagent.vision.ScreenDecisionEngine;
 import com.rok.mobileagent.decision.TaskPlanner;
 import com.rok.mobileagent.diagnostics.EventJournal;
@@ -152,14 +153,20 @@ public final class AgentAccessibilityService extends AccessibilityService {
                             profileScore, buildingScore, dialogScore,
                             namedBuilding == null ? null : namedBuilding.name,
                             namedBuilding == null ? -1f : namedBuilding.score,
-                            namedBuilding == null ? -1f : namedBuilding.runnerUp);
+                            namedBuilding == null ? -1f : namedBuilding.runnerUp,
+                            namedBuilding != null && namedBuilding.titleConfirmed,
+                            namedBuilding == null ? null : namedBuilding.runnerName);
                     String detail = String.format(java.util.Locale.US,
                             "map %.3f, city %.3f, profile %.3f, building %.3f, dialog %.3f",
                             scoreMap, scoreCity, profileScore, buildingScore, dialogScore);
                     if (namedBuilding != null) {
                         detail += String.format(java.util.Locale.US,
-                                ", образец %s %.3f, другой %.3f",
-                                namedBuilding.name, namedBuilding.score, namedBuilding.runnerUp);
+                                ", кандидат %s %.3f, второй %s %.3f, заголовки %.3f / %.3f, уточнение %s",
+                                namedBuilding.name, namedBuilding.score,
+                                namedBuilding.runnerName == null ? "нет" : namedBuilding.runnerName,
+                                namedBuilding.runnerUp, namedBuilding.titleScore,
+                                namedBuilding.runnerTitleScore,
+                                namedBuilding.titleConfirmed ? "да" : "нет");
                     }
                     recordScreenState("Экран: " + screen.label + " (" + detail + ")",
                             screen.reason, screen);
@@ -214,49 +221,119 @@ public final class AgentAccessibilityService extends AccessibilityService {
         return templateFile(name).isFile() || templateFile(name + "_night").isFile();
     }
 
-    /** Template folder is derived from templateFile(), never guessed.
-     * Only names matching the named-building convention are considered. */
+    /** Include both competing names in diagnostics; aliases of one building never compete. */
     private static final class BuildingMatch {
-        final String name;
-        final float score;
-        final float runnerUp;
-        BuildingMatch(String name, float score, float runnerUp) {
-            this.name = name;
-            this.score = score;
-            this.runnerUp = runnerUp;
+        final String name, runnerName;
+        final float score, runnerUp, titleScore, runnerTitleScore;
+        final boolean titleConfirmed;
+        BuildingMatch(String name, float score, String runnerName, float runnerUp,
+                      float titleScore, float runnerTitleScore, boolean titleConfirmed) {
+            this.name=name;
+            this.score=score;
+            this.runnerName=runnerName;
+            this.runnerUp=runnerUp;
+            this.titleScore=titleScore;
+            this.runnerTitleScore=runnerTitleScore;
+            this.titleConfirmed=titleConfirmed;
         }
     }
 
-    private BuildingMatch findNamedBuilding(Bitmap bitmap) {
-        File sample = templateFile("building");
-        File folder = sample.getParentFile();
+    private BuildingMatch findNamedBuilding(Bitmap screen) {
+        File folder = templateFile("building").getParentFile();
         if (folder == null || !folder.isDirectory()) return null;
-        String fileExample = sample.getName();
-        if (!fileExample.startsWith("building")) return null;
-        String suffix = fileExample.substring("building".length());
-        if (suffix.isEmpty()) return null;
-        File[] candidates = folder.listFiles();
-        if (candidates == null) return null;
-        float best = -1f, runner = -1f;
-        String bestName = null;
-        for (File file : candidates) {
-            if (!file.isFile()) continue;
-            String filename = file.getName();
-            if (!filename.endsWith(suffix) || filename.length() <= suffix.length()) continue;
-            String name = filename.substring(0, filename.length() - suffix.length());
-            // Skip night image alone: the base name will handle both variants.
-            if (name.endsWith("_night")) continue;
-            if (!NamedBuilding.isBuildingName(name)) continue;
-            float score = menuScore(bitmap, name);
-            if (score > best) {
-                runner = best;
-                best = score;
-                bestName = name;
-            } else if (score > runner) {
-                runner = score;
+        File[] files = folder.listFiles();
+        if (files == null) return null;
+        java.util.Map<String, BuildingMatch> distinct = new java.util.HashMap<>();
+        for (File file : files) {
+            if (!file.isFile() || !file.getName().endsWith(".png")) continue;
+            String name=file.getName().substring(0,file.getName().length()-4);
+            if (name.endsWith("_night") || !NamedBuilding.isBuildingName(name)) continue;
+            float score = menuScore(screen, name);
+            if (score < 0f) continue;
+            String key = NamedBuilding.displayName(name);
+            BuildingMatch prior = distinct.get(key);
+            if (prior == null || score > prior.score) {
+                distinct.put(key,new BuildingMatch(name,score,null,-1f,-1f,-1f,false));
             }
         }
-        return bestName == null ? null : new BuildingMatch(bestName, best, runner);
+        if (distinct.isEmpty()) return null;
+        java.util.ArrayList<BuildingMatch> ranking = new java.util.ArrayList<>(distinct.values());
+        ranking.sort((a,b) -> Float.compare(b.score,a.score));
+        BuildingMatch first=ranking.get(0), second=ranking.size()>1?ranking.get(1):null;
+        if (second == null)
+            return new BuildingMatch(first.name,first.score,null,-1f,-1f,-1f,false);
+
+        float margin=first.score-second.score;
+        if (margin >= NamedBuilding.MIN_MARGIN)
+            return new BuildingMatch(first.name,first.score,second.name,second.score,-1f,-1f,false);
+
+        // Only search distinctive title crops when two buildings look almost identical.
+        BuildingTitleEvidence.Reading a=titleEvidence(screen,first.name);
+        BuildingTitleEvidence.Reading b=titleEvidence(screen,second.name);
+        int chosen=BuildingTitleEvidence.winner(a,b);
+        float scoreA=a==null?-1f:a.score, scoreB=b==null?-1f:b.score;
+        if (chosen==2)
+            return new BuildingMatch(second.name,second.score,first.name,first.score,
+                    scoreB,scoreA,true);
+        return new BuildingMatch(first.name,first.score,second.name,second.score,
+                scoreA,scoreB,chosen==1);
+    }
+
+    /** Tries user-trained id_townhall / id_tavern first, then a title crop from the
+     * already saved template when its shape supports extracting the heading.
+     * The match must occur in the actual top-center menu-title region.
+     * A generic full-window score alone is NOT proof of building identity. */
+    private BuildingTitleEvidence.Reading titleEvidence(Bitmap screen, String name) {
+        String id = name.toLowerCase(java.util.Locale.ROOT);
+        if (id.startsWith("building_")) id=id.substring("building_".length());
+        if (id.equals("cityhall")) id="townhall";
+        boolean explicit=hasTemplateVariant("id_"+id);
+        float best=-1f;
+        boolean valid=false;
+        String[] variants=explicit
+                ? new String[]{"id_"+id,"id_"+id+"_night"}
+                : new String[]{name,name+"_night"};
+        for (String variant : variants) {
+            File file=templateFile(variant);
+            if (!file.isFile()) continue;
+            Bitmap original=BitmapFactory.decodeFile(file.getAbsolutePath());
+            if (original==null)continue;
+            Bitmap title=original;
+            try {
+                int w=original.getWidth(), h=original.getHeight();
+                if (!explicit) {
+                    float aspect=w/(float)h;
+                    if (aspect >= 3f && h <= screen.getHeight()*.20f && w>=105) {
+                        // Existing narrow heading already isolates the title.
+                    } else if (w>=220 && h>=125 && w<screen.getWidth()*.9f) {
+                        // Crop interior of window's top bar, avoiding shared borders.
+                        int x=Math.round(w*.24f), y=Math.round(h*.015f);
+                        int cw=Math.max(28,Math.round(w*.52f));
+                        int ch=Math.max(26,Math.round(h*.17f));
+                        title=Bitmap.createBitmap(original,x,y,
+                                Math.min(cw,w-x),Math.min(ch,h-y));
+                    } else continue;
+                }
+                if (title.getWidth()<45 || title.getHeight()<18
+                        || title.getWidth()/(float)title.getHeight()<2.2f)continue;
+                ScreenMatcher.Result result=ScreenMatcher.locate(screen,title,false);
+                if(result==null)continue;
+                boolean top=result.y>=screen.getHeight()*.025f
+                        && result.y<=screen.getHeight()*.35f
+                        && result.x>=screen.getWidth()*.19f
+                        && result.x<=screen.getWidth()*.85f;
+                if (result.score>best) {
+                    best=result.score;
+                    valid=top;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Unusable template geometry is not evidence of a building.
+            } finally {
+                if (title!=original) title.recycle();
+                original.recycle();
+            }
+        }
+        return new BuildingTitleEvidence.Reading(best,explicit,valid);
     }
 
     private float menuScore(Bitmap bitmap, String name) {
