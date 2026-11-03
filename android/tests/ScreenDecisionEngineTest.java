@@ -14,7 +14,7 @@ public final class ScreenDecisionEngineTest {
         if (!townhall.label.contains("РАТУША")) throw new AssertionError("TownHall label missing");
         eq(Kind.BUILDING, ScreenDecisionEngine.resolve(-1,-1,true,true,.80f,.94f,.88f,
                 "Tavern",.979f,.55f), "Tavern");
-        eq(Kind.UNKNOWN, ScreenDecisionEngine.resolve(-1,-1,true,true,.80f,.88f,.97f,
+        eq(Kind.DIALOG, ScreenDecisionEngine.resolve(-1,-1,true,true,.80f,.88f,.97f,
                 "TownHall",.955f,.60f), "conflicting dialog should block named building");
         eq(Kind.CITY, ScreenDecisionEngine.resolve(.99f,-1,true,true,-1,-1,-1,
                 null,-1,-1),"city");

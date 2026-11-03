@@ -7,7 +7,7 @@ public final class NamedBuilding {
     public static final float MIN_SCORE = .945f;
     // Named buildings are compared to other named buildings first.
     public static final float MIN_MARGIN = .035f;
-    public static final float MIN_DIALOG_ADVANTAGE = .012f;
+    public static final float MIN_DIALOG_ADVANTAGE = .024f;
     private NamedBuilding() {}
 
     public static boolean isBuildingName(String name) {
