@@ -37,10 +37,16 @@ public final class FloatingPanel {
             if (root == null) return;
             String current = service.getSharedPreferences("agent", Context.MODE_PRIVATE)
                     .getString("screen_state", "Экран: ещё не проверен");
-            String advice = service.getSharedPreferences("agent", Context.MODE_PRIVATE)
-                    .getString("recommendation_title", "Нажми «Анализ» для совета");
-            if (stateText != null) stateText.setText(shortState(current));
-            if (adviceText != null) adviceText.setText(advice);
+            android.content.SharedPreferences prefs =
+                    service.getSharedPreferences("agent", Context.MODE_PRIVATE);
+            String advice = prefs.getString("recommendation_title", "Нажми «Анализ» для совета");
+            long analyzed = prefs.getLong("analysis_timestamp", 0L);
+            boolean stale = analyzed <= 0L ||
+                    System.currentTimeMillis() - analyzed > 60000L;
+            if (stateText != null) stateText.setText(
+                    stale ? "УСТАРЕЛО • " + shortState(current) : shortState(current));
+            if (adviceText != null) adviceText.setText(
+                    stale ? "Нажми «Анализ + совет» для свежего результата" : advice);
             handler.postDelayed(this, 1200);
         }
     };

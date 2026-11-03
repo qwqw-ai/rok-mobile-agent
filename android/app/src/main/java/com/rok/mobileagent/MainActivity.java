@@ -38,6 +38,7 @@ public final class MainActivity extends Activity {
     private TextView statusView;
     private TextView screenView;
     private TextView recommendationView;
+    private TextView diagnosticView;
     private TextView templateList;
     private RegionSelectorView cropView;
     private EditText nameField;
@@ -92,7 +93,7 @@ public final class MainActivity extends Activity {
                     .putBoolean("overlay_enabled", false).apply();
             toast("Плавающая кнопка отключена");
         }));
-        main.addView(text("Компактная панель обновлена в v0.1.8. Нажми «Анализ + совет», "
+        main.addView(text("Плавающая панель v0.2.0. Нажми «Анализ + совет», "
                 + "чтобы получить свежий снимок и рекомендацию без игровых действий.",
                 12, Color.DKGRAY));
         main.addView(text("Нажми RoK поверх игры, чтобы открыть меню: "
@@ -108,6 +109,12 @@ public final class MainActivity extends Activity {
         recommendationView.setPadding(dp(12), dp(9), dp(12), dp(9));
         recommendationView.setBackgroundColor(Color.rgb(244, 237, 218));
         main.addView(recommendationView);
+        diagnosticView = text("Диагностика: нет свежего анализа", 12, Color.rgb(58, 76, 100));
+        diagnosticView.setPadding(dp(12), dp(9), dp(12), dp(9));
+        diagnosticView.setBackgroundColor(Color.rgb(233, 239, 244));
+        main.addView(diagnosticView);
+        main.addView(text("Рекомендации основаны на распознанном экране, а не на чтении ресурсов. "
+                + "Планировщик не запускает игровые действия.", 12, Color.DKGRAY));
         main.addView(text("Первый модуль решений даёт только подсказки по типу экрана. "
                 + "Он не проверяет ресурсы и не делает касаний.", 12, Color.DKGRAY));
         main.addView(button("Определить экран (без касаний)", () -> {
@@ -298,6 +305,21 @@ public final class MainActivity extends Activity {
         String adviceReason = getSharedPreferences("agent", MODE_PRIVATE)
                 .getString("recommendation_reason", "Рекомендация появится после нового снимка.");
         recommendationView.setText("Совет: " + adviceTitle + "\n" + adviceReason);
+        android.content.SharedPreferences prefs = getSharedPreferences("agent", MODE_PRIVATE);
+        long analyzed = prefs.getLong("analysis_timestamp", 0L);
+        long age = analyzed <= 0L ? -1L : Math.max(0L,
+                (System.currentTimeMillis() - analyzed) / 1000L);
+        String freshness = age < 0 ? "Свежая проверка отсутствует"
+                : age > 60 ? "УСТАРЕЛО (" + age + " с назад)"
+                : "Проверено " + age + " с назад";
+        String history = prefs.getString("diagnostic_events", "");
+        int end = history.indexOf('\n');
+        if (end > 0) history = history.substring(0, end);
+        diagnosticView.setText("Проверка: " + freshness
+                + "\nПочему: " + prefs.getString("vision_reason", "ещё нет диагностики")
+                + "\nСледующая задача: " + prefs.getString("planned_task", "Уточнить экран")
+                + "\nСтатус: " + prefs.getString("planned_task_status", "ЗАБЛОКИРОВАНО")
+                + "\nЖурнал (последняя запись): " + history);
         File latest = new File(new File(getFilesDir(), "captures"), "latest.png");
         if (latest.exists() && latest.lastModified() != loadedScreenshotMtime) {
             Bitmap loaded = BitmapFactory.decodeFile(latest.getAbsolutePath());

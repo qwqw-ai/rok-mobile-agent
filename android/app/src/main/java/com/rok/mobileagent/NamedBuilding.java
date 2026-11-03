@@ -5,7 +5,9 @@ import java.util.Locale;
 /** Strict allowlist/prefix for named building screenshot templates. */
 public final class NamedBuilding {
     public static final float MIN_SCORE = .945f;
+    // Named buildings are compared to other named buildings first.
     public static final float MIN_MARGIN = .035f;
+    public static final float MIN_DIALOG_ADVANTAGE = .012f;
     private NamedBuilding() {}
 
     public static boolean isBuildingName(String name) {
@@ -54,6 +56,10 @@ public final class NamedBuilding {
         if (Float.isNaN(best) || Float.isInfinite(best) || best < MIN_SCORE) return false;
         if (best - second < MIN_MARGIN) return false;
         if (best - profileScore < MIN_MARGIN) return false;
-        return best - dialogScore >= MIN_MARGIN;
+        // Generic dialog templates can match a building's shared blue frame.
+        // Keep a smaller—but nonzero—lead over dialog evidence. 0.976 vs
+        // 0.941 (TownHall field report) must pass; an actually stronger dialog
+        // must still suppress the named building.
+        return best - dialogScore >= MIN_DIALOG_ADVANTAGE;
     }
 }

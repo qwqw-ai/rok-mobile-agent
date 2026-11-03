@@ -23,6 +23,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import com.rok.mobileagent.vision.ScreenDecisionEngine;
+import com.rok.mobileagent.decision.TaskPlanner;
+import com.rok.mobileagent.diagnostics.EventJournal;
 
 /** Operates only on the official Android Rise of Kingdoms package.
  * All actions are explicitly started by the user, bounded to <=6 taps, and cancellable. */
@@ -143,32 +146,23 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     float profileScore = menuScore(bitmap, "profile");
                     float buildingScore = menuScore(bitmap, "building");
                     float dialogScore = menuScore(bitmap, "dialog");
-                    MenuScreenDetector.Screen menu = MenuScreenDetector.classify(
-                            profileScore, buildingScore, dialogScore);
                     BuildingMatch namedBuilding = findNamedBuilding(bitmap);
-                    GameScreenDetector.Screen screen = GameScreenDetector.classify(
-                            scoreMap, scoreCity, hasMap, hasCity);
-                    String label;
-                    if (namedBuilding != null && NamedBuilding.confident(
-                            namedBuilding.score, namedBuilding.runnerUp, profileScore, dialogScore)) {
-                        label = "МЕНЮ ЗДАНИЯ — " + NamedBuilding.displayName(namedBuilding.name);
-                    } else switch (menu) {
-                        case PROFILE: label = "ПРОФИЛЬ ПРАВИТЕЛЯ"; break;
-                        case BUILDING: label = "МЕНЮ ЗДАНИЯ"; break;
-                        case DIALOG: label = "ДИАЛОГОВОЕ ОКНО"; break;
-                        case UNCERTAIN: label = "НЕИЗВЕСТНО (возможное меню)"; break;
-                        default:
-                            label = screen == GameScreenDetector.Screen.CITY ? "ГОРОД"
-                                    : screen == GameScreenDetector.Screen.MAP ? "КАРТА" : "НЕИЗВЕСТНО";
-                    }
+                    ScreenDecisionEngine.Decision screen = ScreenDecisionEngine.resolve(
+                            scoreMap, scoreCity, hasMap, hasCity,
+                            profileScore, buildingScore, dialogScore,
+                            namedBuilding == null ? null : namedBuilding.name,
+                            namedBuilding == null ? -1f : namedBuilding.score,
+                            namedBuilding == null ? -1f : namedBuilding.runnerUp);
                     String detail = String.format(java.util.Locale.US,
                             "map %.3f, city %.3f, profile %.3f, building %.3f, dialog %.3f",
                             scoreMap, scoreCity, profileScore, buildingScore, dialogScore);
                     if (namedBuilding != null) {
                         detail += String.format(java.util.Locale.US,
-                                ", образец %s %.3f", namedBuilding.name, namedBuilding.score);
+                                ", образец %s %.3f, другой %.3f",
+                                namedBuilding.name, namedBuilding.score, namedBuilding.runnerUp);
                     }
-                    recordScreenState("Экран: " + label + " (" + detail + ")");
+                    recordScreenState("Экран: " + screen.label + " (" + detail + ")",
+                            screen.reason, screen);
                     status("Проверка экрана выполнена без касаний");
                 } catch (Exception e) {
                     recordScreenState("Экран: НЕИЗВЕСТНО (ошибка распознавания)");
@@ -185,13 +179,35 @@ public final class AgentAccessibilityService extends AccessibilityService {
     }
 
     private void recordScreenState(String message) {
+        recordScreenState(message, "Снимок не подтверждён или анализ ещё выполняется.", null);
+    }
+
+    private void recordScreenState(String message, String reason,
+                                   ScreenDecisionEngine.Decision decision) {
+        long now = System.currentTimeMillis();
         RecommendationEngine.Advice advice = RecommendationEngine.forScreenMessage(message);
-        getSharedPreferences("agent", MODE_PRIVATE).edit()
+        ScreenDecisionEngine.Decision resolved = decision != null ? decision
+                : new ScreenDecisionEngine.Decision(
+                        ScreenDecisionEngine.Kind.UNKNOWN, "", "НЕИЗВЕСТНО",
+                        "Требуется новый снимок", -1f);
+        TaskPlanner.Plan plan = TaskPlanner.plan(resolved);
+        android.content.SharedPreferences prefs = getSharedPreferences("agent", MODE_PRIVATE);
+        String eventLog = EventJournal.append(prefs.getString("diagnostic_events", ""),
+                now, resolved.label, reason);
+        android.content.SharedPreferences.Editor editor = prefs.edit()
                 .putString("screen_state", message)
+                .putString("vision_reason", reason)
                 .putString("recommendation_title", advice.title)
                 .putString("recommendation_reason", advice.reason)
-                .putLong("recommendation_timestamp", System.currentTimeMillis())
-                .apply();
+                .putString("planned_task", plan.task)
+                .putString("planned_task_status", plan.status)
+                .putString("planned_task_evidence", plan.evidenceNeeded)
+                .putString("diagnostic_events", eventLog)
+                .putLong("recommendation_timestamp", now);
+        // Pending work is not a completed observation.
+        if (decision != null) editor.putLong("analysis_timestamp", now);
+        else editor.putLong("analysis_timestamp", 0L);
+        editor.apply();
     }
 
     private boolean hasTemplateVariant(String name) {
