@@ -9,29 +9,29 @@ import java.util.Locale;
  */
 public final class BuildingCatalog {
     public static final class Entry {
-        public final String id, label;
-        private Entry(String id,String label) {this.id=id;this.label=label;}
+        public final String id, label, icon;
+        private Entry(String id,String label,String icon) {this.id=id;this.label=label;this.icon=icon;}
         public String titleTemplate() {return "id_"+id;}
         public String featureTemplate() {return "building_"+id;}
     }
 
     private static final Entry[] BUILDINGS = {
-        new Entry("townhall","Ратуша"),
-        new Entry("tavern","Таверна"),
-        new Entry("academy","Академия"),
-        new Entry("barracks","Казармы"),
-        new Entry("archeryrange","Стрельбище"),
-        new Entry("stable","Конюшня"),
-        new Entry("hospital","Госпиталь"),
-        new Entry("workshop","Мастерская"),
-        new Entry("camp","Лагерь"),
-        new Entry("farm","Ферма"),
-        new Entry("lumbermill","Лесопилка"),
-        new Entry("quarry","Каменоломня"),
-        new Entry("goldmine","Золотой рудник"),
-        new Entry("storehouse","Склад"),
-        new Entry("alliancecenter","Центр альянса"),
-        new Entry("tradingpost","Торговый пост")
+        new Entry("townhall","Ратуша","🏰"),
+        new Entry("tavern","Таверна","🍻"),
+        new Entry("academy","Академия","📚"),
+        new Entry("barracks","Казармы","🛡"),
+        new Entry("archeryrange","Стрельбище","🏹"),
+        new Entry("stable","Конюшня","🐎"),
+        new Entry("hospital","Госпиталь","🏥"),
+        new Entry("workshop","Мастерская","⚙"),
+        new Entry("camp","Лагерь","⛺"),
+        new Entry("farm","Ферма","🌾"),
+        new Entry("lumbermill","Лесопилка","🌲"),
+        new Entry("quarry","Каменоломня","⛏"),
+        new Entry("goldmine","Золотой рудник","🪙"),
+        new Entry("storehouse","Склад","📦"),
+        new Entry("alliancecenter","Центр альянса","🤝"),
+        new Entry("tradingpost","Торговый пост","⚖")
     };
 
     private BuildingCatalog() {}

@@ -12,6 +12,7 @@ javac -encoding UTF-8 -d "$OUT" \
   "$S/GameScreenDetector.java" \
   "$S/MenuScreenDetector.java" \
   "$S/BuildingCatalog.java" \
+  "$S/MarkerGeometry.java" \
   "$S/NamedBuilding.java" \
   "$S/RecommendationEngine.java" \
   "$S/vision/ScreenDecisionEngine.java" \
@@ -22,7 +23,7 @@ javac -encoding UTF-8 -d "$OUT" \
   "$TESTS/"*.java
 
 for test in PixelMatcherTest LightingMatcherTest GameScreenDetectorTest \
-    MenuScreenDetectorTest NamedBuildingTest BuildingCatalogTest RecommendationEngineTest \
+    MenuScreenDetectorTest NamedBuildingTest BuildingCatalogTest MarkerGeometryTest RecommendationEngineTest \
     ScreenDecisionEngineTest BuildingTitleEvidenceTest BuildingTitleGeometryTest TaskPlannerTest EventJournalTest; do
   echo "==> $test"
   java -cp "$OUT" "$test"
