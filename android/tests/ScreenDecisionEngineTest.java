@@ -41,6 +41,20 @@ public final class ScreenDecisionEngineTest {
                     "townhall",.976f,.969f,true,"tavern");
         eq(Kind.BUILDING,resolved,"confirmed TownHall");
         if (!resolved.label.contains("РАТУША"))throw new AssertionError("Header was ignored");
-        System.out.println("ScreenDecisionEngine: 10 cases passed");
+        // Two full menu images nearly identical; independent title must win.
+        ScreenDecisionEngine.Decision separated=
+            ScreenDecisionEngine.resolve(-1,-1,true,true,.80f,.985f,.971f,
+                    "townhall",.978f,.976f,true,"tavern");
+        eq(Kind.BUILDING,separated,"trained title wins over common dialog and other window");
+        if (!separated.label.contains("РАТУША"))throw new AssertionError("title rejected");
+        ScreenDecisionEngine.Decision unverified=
+            ScreenDecisionEngine.resolve(-1,-1,true,true,.80f,.985f,.971f,
+                    "townhall",.978f,.976f,false,"tavern");
+        if(unverified.label.contains("РАТУША"))throw new AssertionError("guessed without title");
+        ScreenDecisionEngine.Decision profileWins=
+            ScreenDecisionEngine.resolve(-1,-1,true,true,.99f,.83f,.96f,
+                    "townhall",.978f,.976f,true,"tavern");
+        if(profileWins.label.contains("РАТУША"))throw new AssertionError("title hid profile");
+        System.out.println("ScreenDecisionEngine: 13 cases passed");
     }
 }

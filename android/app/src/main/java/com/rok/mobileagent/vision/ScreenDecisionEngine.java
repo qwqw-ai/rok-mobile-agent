@@ -44,16 +44,24 @@ public final class ScreenDecisionEngine {
 
         // A specific building is separate evidence from the generic "building"
         // and "dialog" classifiers, which both score highly on common blue windows.
-        boolean named = NamedBuilding.isBuildingName(namedBuilding)
-                && NamedBuilding.confident(namedScore,
-                        titleVerified ? -1f : runnerUp, profile, dialog)
-                && (building >= .90f || namedScore >= .975f);
+        boolean hasName=NamedBuilding.isBuildingName(namedBuilding);
+        // A unique, user-trained title is stronger evidence of identity
+        // than a nearly identical full-window frame from another building.
+        // Still require plausible evidence that a building menu is open.
+        boolean titleNamed = hasName && titleVerified && namedScore>=.965f
+                && ((building>=.90f && building>=profile-.02f
+                        && building>=dialog-.08f)
+                    || (namedScore>=.985f && profile<.90f && dialog<.90f));
+        boolean legacyNamed = hasName && !titleVerified
+                && NamedBuilding.confident(namedScore,runnerUp,profile,dialog)
+                && (building>=.90f || namedScore>=.975f);
+        boolean named = titleNamed || legacyNamed;
         if (named) {
             String object = NamedBuilding.displayName(namedBuilding);
             return new Decision(Kind.BUILDING, object, "МЕНЮ ЗДАНИЯ — " + object,
                     titleVerified
-                            ? "Отличительный заголовок подтвердил " + namedBuilding
-                                + " при близких совпадениях разных зданий."
+                            ? "Независимый образец названия подтвердил " + namedBuilding
+                                + " внутри области заголовка меню."
                             : "Определено по отдельному образцу " + namedBuilding
                                 + "; конкурирующие здания значительно уступают.",
                     namedScore);

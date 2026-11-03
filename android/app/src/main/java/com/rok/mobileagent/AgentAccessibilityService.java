@@ -239,7 +239,14 @@ public final class AgentAccessibilityService extends AccessibilityService {
         }
     }
 
+    /**
+     * Identity from deliberately trained, small title samples always outranks
+     * full-window scores. Adding another full-window sample must not reorder
+     * an already recognised, distinctly titled building.
+     */
     private BuildingMatch findNamedBuilding(Bitmap screen) {
+        BuildingMatch byTitle=findByTrainedTitles(screen);
+        if(byTitle!=null) return byTitle;
         File folder = templateFile("building").getParentFile();
         if (folder == null || !folder.isDirectory()) return null;
         File[] files = folder.listFiles();
@@ -248,7 +255,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
         for (File file : files) {
             if (!file.isFile() || !file.getName().endsWith(".png")) continue;
             String name=file.getName().substring(0,file.getName().length()-4);
-            if (name.endsWith("_night") || !NamedBuilding.isBuildingName(name)) continue;
+            if (name.endsWith("_night") || name.startsWith("id_")
+                    || !NamedBuilding.isBuildingName(name)) continue;
             float score = menuScore(screen, name);
             if (score < 0f) continue;
             String key = NamedBuilding.displayName(name);
@@ -278,6 +286,31 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     scoreB,scoreA,true);
         return new BuildingMatch(first.name,first.score,second.name,second.score,
                 scoreA,scoreB,chosen==1);
+    }
+
+    /**
+     * Search only the trained identity templates for each catalog entry.
+     * The title identity is evaluated independently of shared frame scores.
+     * A tied identity does not pick a random winner.
+     */
+    private BuildingMatch findByTrainedTitles(Bitmap screen) {
+        java.util.ArrayList<BuildingMatch> trained=new java.util.ArrayList<>();
+        for (BuildingCatalog.Entry entry : BuildingCatalog.entries()) {
+            if(!hasTemplateVariant(entry.titleTemplate())) continue;
+            BuildingTitleEvidence.Reading evidence=titleEvidence(screen,entry.id);
+            if (evidence==null || !evidence.reliable()
+                    || evidence.score<.965f) continue;
+            trained.add(new BuildingMatch(entry.id,evidence.score,null,-1f,
+                    evidence.score,-1f,true));
+        }
+        if(trained.isEmpty()) return null;
+        trained.sort((a,b)->Float.compare(b.score,a.score));
+        BuildingMatch first=trained.get(0);
+        BuildingMatch second=trained.size()>1?trained.get(1):null;
+        if(second==null) return first;
+        boolean unique=first.score-second.score>=BuildingTitleEvidence.MIN_TITLE_LEAD;
+        return new BuildingMatch(first.name,first.score,second.name,second.score,
+                first.score,second.score,unique);
     }
 
     /** Tries user-trained id_townhall / id_tavern first, then a title crop from the

@@ -141,9 +141,8 @@ public final class MainActivity extends Activity {
                 + "Выдели только надпись с названием в верхней части окна: "
                 + "нажимать на саму игру при обучении не нужно.",
                 12, Color.DKGRAY));
-        for (BuildingCatalog.Entry[] all = BuildingCatalog.entries(), batch = all;
-                batch != null; batch = null) {
-            for (int i=0; i<all.length; i+=2) {
+        BuildingCatalog.Entry[] all=BuildingCatalog.entries();
+        for (int i=0; i<all.length; i+=2) {
                 LinearLayout row = new LinearLayout(this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 for (int j=i; j<Math.min(i+2,all.length); j++) {
@@ -157,7 +156,6 @@ public final class MainActivity extends Activity {
                     catalogButtons.add(item);
                 }
                 main.addView(row);
-            }
         }
         catalogSelectionView=text("Выбрано: Ратуша",13,Color.rgb(28,52,80));
         main.addView(catalogSelectionView);
