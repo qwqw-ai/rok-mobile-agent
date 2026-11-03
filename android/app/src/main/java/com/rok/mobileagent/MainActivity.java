@@ -43,6 +43,8 @@ public final class MainActivity extends Activity {
     private TextView catalogSelectionView;
     private TextView markerStatusView;
     private boolean technicalDetailsVisible;
+    private String markerVerificationMessage;
+    private long markerVerificationScreenshotMtime=-1;
     private final List<Button> catalogButtons = new ArrayList<>();
     private String selectedBuildingId = "townhall";
     private RegionSelectorView cropView;
@@ -300,6 +302,7 @@ public final class MainActivity extends Activity {
             }
             BuildingMarkerStore.save(this,entry.id,x,y,
                     lastImage.getWidth(),lastImage.getHeight(),loadedScreenshotMtime);
+            markerVerificationMessage=null;
             refreshMarkerIcons();
             updateMarkerStatus();
             updateCatalogControls();
@@ -327,6 +330,11 @@ public final class MainActivity extends Activity {
     private void updateMarkerStatus() {
         if(markerStatusView==null) return;
         int count=BuildingMarkerStore.all(this).size();
+        if(markerVerificationMessage!=null
+                && markerVerificationScreenshotMtime==loadedScreenshotMtime) {
+            markerStatusView.setText(markerVerificationMessage);
+            return;
+        }
         markerStatusView.setText("Метки: "+count+" из "+BuildingCatalog.entries().length
                 +". Для нового снимка нажми «Проверить метки». "
                 +"После перемещения города координаты не считаются подтверждёнными.");
@@ -349,6 +357,7 @@ public final class MainActivity extends Activity {
         }
         List<BuildingMarkerStore.Marker> saved=BuildingMarkerStore.all(this);
         if(saved.isEmpty()) {toast("Сначала поставь метку хотя бы одного здания");return;}
+        markerVerificationMessage=null;
         markerStatusView.setText("Проверяю изображения меток на снимке…");
         new Thread(() -> {
             Bitmap frame=BitmapFactory.decodeFile(latest.getAbsolutePath());
@@ -406,10 +415,12 @@ public final class MainActivity extends Activity {
                             MarkerGeometry.normalized(candidate.y,lastImage.getHeight()),true);
                     verified++;
                 }
-                markerStatusView.setText("Найдено по изображению: "+verified
+                markerVerificationScreenshotMtime=sourceMtime;
+                markerVerificationMessage="Найдено по изображению: "+verified
                         +" из "+saved.size()
                         +(ambiguous>0?" • неуверенных совпадений: "+ambiguous:"")
-                        +". Метки не запускают касания.");
+                        +". Метки не запускают касания.";
+                updateMarkerStatus();
             });
         },"RoK-marker-verifier").start();
     }
@@ -475,6 +486,7 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("Отмена",null)
                 .setPositiveButton("Удалить",(d,w)->{
                     boolean deleted=deleteTemplateFile(file);
+                    markerVerificationMessage=null;
                     toast(deleted?"Удалено":"Не удалось удалить");
                     refreshMarkerIcons();
                     updateMarkerStatus();
@@ -505,6 +517,7 @@ public final class MainActivity extends Activity {
                     File[] files=folder.listFiles((dir,name)->name.endsWith(".png"));
                     boolean ok=true;
                     if(files!=null)for(File file:files) ok=deleteTemplateFile(file)&&ok;
+                    markerVerificationMessage=null;
                     toast(ok?"Все изображения удалены":"Некоторые изображения не удалены");
                     refreshMarkerIcons();
                     updateMarkerStatus();
@@ -649,6 +662,7 @@ public final class MainActivity extends Activity {
                 if (lastImage != null) lastImage.recycle();
                 lastImage = loaded;
                 loadedScreenshotMtime = latest.lastModified();
+                markerVerificationMessage=null;
                 refreshMarkerIcons();
             }
         }
