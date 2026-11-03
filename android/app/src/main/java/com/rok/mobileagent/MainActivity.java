@@ -45,7 +45,6 @@ public final class MainActivity extends Activity {
     private boolean technicalDetailsVisible;
     private String markerVerificationMessage;
     private long markerVerificationScreenshotMtime=-1;
-    private final List<Button> catalogButtons = new ArrayList<>();
     private String selectedBuildingId = "townhall";
     private RegionSelectorView cropView;
     private EditText nameField;
@@ -77,7 +76,7 @@ public final class MainActivity extends Activity {
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.4", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.5", 24, Color.rgb(22, 39, 61));
         title.setTypeface(null, 1);
         main.addView(title);
         main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));
@@ -103,6 +102,7 @@ public final class MainActivity extends Activity {
                     .putBoolean("overlay_enabled", false).apply();
             toast("Плавающая кнопка отключена");
         }));
+        main.addView(button("СТОП — отменить действия", this::stopActionsNow));
         main.addView(text("Плавающая кнопка показывает действия поверх игры.",12,Color.DKGRAY));
         main.addView(space(12));
         screenView = text("Экран: ещё не проверен", 14, Color.rgb(28, 52, 80));
@@ -225,12 +225,6 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("Отмена", null)
                     .setPositiveButton("Запустить", (d, w) -> run(sequence))
                     .show();
-        }));
-        advanced.addView(button("СТОП — отменить действия", () -> {
-            AgentAccessibilityService svc = AgentAccessibilityService.instance();
-            if (svc != null) svc.stopNow("Остановлено пользователем");
-            else getSharedPreferences("agent", MODE_PRIVATE).edit().putBoolean("allowed", false).apply();
-            refresh();
         }));
         advanced.addView(space(12));
         main.addView(text("Важно: это не самостоятельный ИИ, а прототип распознавания кнопок и сценариев. "
@@ -526,6 +520,14 @@ public final class MainActivity extends Activity {
                 }).show();
     }
 
+    private void stopActionsNow() {
+        AgentAccessibilityService svc=AgentAccessibilityService.instance();
+        if(svc!=null)svc.stopNow("Остановлено пользователем");
+        else getSharedPreferences("agent",MODE_PRIVATE).edit()
+                .putBoolean("allowed",false).apply();
+        refresh();
+    }
+
     private void showBuildingCatalog() {
         BuildingCatalog.Entry[] entries=BuildingCatalog.entries();
         String[] items=new String[entries.length];
@@ -541,19 +543,6 @@ public final class MainActivity extends Activity {
 
     private void updateCatalogControls() {
         if (catalogSelectionView == null) return;
-        for (Button b : catalogButtons) {
-            String id=(String)b.getTag();
-            BuildingCatalog.Entry entry=BuildingCatalog.get(id);
-            boolean active=id.equals(selectedBuildingId);
-            boolean title=new File(new File(getFilesDir(),"templates"),
-                    entry.titleTemplate()+".png").isFile();
-            boolean full=new File(new File(getFilesDir(),"templates"),
-                    entry.featureTemplate()+".png").isFile();
-            b.setText((active?"● ":"") + entry.label + (title?" ✓":full?" ·":""));
-            b.setTextColor(active?Color.WHITE:Color.rgb(30,45,62));
-            b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(
-                    active ? Color.rgb(39,95,153) : Color.rgb(221,233,242)));
-        }
         BuildingCatalog.Entry current=BuildingCatalog.get(selectedBuildingId);
         File folder=new File(getFilesDir(),"templates");
         boolean hasTitle=new File(folder,current.titleTemplate()+".png").isFile();
