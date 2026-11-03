@@ -9,6 +9,8 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Draw a screenshot and let the user drag a rectangle to crop a button image. */
 public final class RegionSelectorView extends View {
@@ -18,6 +20,32 @@ public final class RegionSelectorView extends View {
     private final RectF imageBounds = new RectF();
     private float x0, y0, x1, y1;
     private boolean selected;
+    private boolean markerMode;
+    private OnMarkerPlaced markerListener;
+    private final List<MarkerIcon> savedIcons = new ArrayList<>();
+    private static final class MarkerIcon {
+        final String icon;
+        final float x,y;
+        final boolean verified;
+        MarkerIcon(String icon,float x,float y,boolean verified) {
+            this.icon=icon;this.x=x;this.y=y;this.verified=verified;
+        }
+    }
+    public interface OnMarkerPlaced {
+        void onPlaced(int screenX,int screenY);
+    }
+    public void setMarkerMode(boolean enabled,OnMarkerPlaced listener) {
+        markerMode=enabled;
+        markerListener=listener;
+        selected=false;
+        invalidate();
+    }
+    public boolean isMarkerMode() {return markerMode;}
+    public void clearMarkerIcons() {savedIcons.clear();invalidate();}
+    public void addMarkerIcon(String icon,float normalizedX,float normalizedY,boolean verified) {
+        savedIcons.add(new MarkerIcon(icon,normalizedX,normalizedY,verified));
+        invalidate();
+    }
 
     public RegionSelectorView(Context context) {
         super(context);
@@ -59,9 +87,31 @@ public final class RegionSelectorView extends View {
         imageBounds.set(left, top, left + width, top + height);
         paint.setColor(Color.WHITE);
         canvas.drawBitmap(screenshot, null, imageBounds, paint);
+        Paint badge=new Paint(Paint.ANTI_ALIAS_FLAG);
+        for (MarkerIcon m : savedIcons) {
+            float mx=imageBounds.left+imageBounds.width()*m.x;
+            float my=imageBounds.top+imageBounds.height()*m.y;
+            badge.setColor(m.verified ? Color.rgb(41,111,75) : Color.rgb(62,83,115));
+            canvas.drawCircle(mx,my,dp(18),badge);
+            badge.setColor(Color.WHITE);
+            badge.setStyle(Paint.Style.STROKE);
+            badge.setStrokeWidth(dp(2));
+            canvas.drawCircle(mx,my,dp(18),badge);
+            badge.setStyle(Paint.Style.FILL);
+            badge.setTextSize(dp(20));
+            badge.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(m.icon,mx,my+dp(7),badge);
+        }
         if (selected) {
-            canvas.drawRect(Math.min(x0, x1), Math.min(y0, y1),
-                    Math.max(x0, x1), Math.max(y0, y1), outline);
+            if(markerMode) {
+                badge.setColor(Color.rgb(255,200,20));
+                badge.setStyle(Paint.Style.STROKE);
+                badge.setStrokeWidth(dp(3));
+                canvas.drawCircle(x1,y1,dp(16),badge);
+            } else {
+                canvas.drawRect(Math.min(x0, x1), Math.min(y0, y1),
+                        Math.max(x0, x1), Math.max(y0, y1), outline);
+            }
         }
     }
 
@@ -86,6 +136,18 @@ public final class RegionSelectorView extends View {
                 x1 = xx;
                 y1 = yy;
                 getParent().requestDisallowInterceptTouchEvent(false);
+                if(markerMode && markerListener!=null && imageBounds.width()>0f
+                        && imageBounds.height()>0f) {
+                    int px=Math.max(0,Math.min(screenshot.getWidth()-1,
+                            (int)((xx-imageBounds.left)*screenshot.getWidth()
+                                    /imageBounds.width())));
+                    int py=Math.max(0,Math.min(screenshot.getHeight()-1,
+                            (int)((yy-imageBounds.top)*screenshot.getHeight()
+                                    /imageBounds.height())));
+                    markerMode=false;
+                    selected=false;
+                    markerListener.onPlaced(px,py);
+                }
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
