@@ -41,6 +41,8 @@ public final class MainActivity extends Activity {
     private TextView diagnosticView;
     private TextView templateList;
     private TextView catalogSelectionView;
+    private TextView markerStatusView;
+    private boolean technicalDetailsVisible;
     private final List<Button> catalogButtons = new ArrayList<>();
     private String selectedBuildingId = "townhall";
     private RegionSelectorView cropView;
@@ -73,7 +75,7 @@ public final class MainActivity extends Activity {
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.3", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.4", 24, Color.rgb(22, 39, 61));
         title.setTypeface(null, 1);
         main.addView(title);
         main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));
@@ -99,13 +101,7 @@ public final class MainActivity extends Activity {
                     .putBoolean("overlay_enabled", false).apply();
             toast("Плавающая кнопка отключена");
         }));
-        main.addView(text("Плавающая панель. Нажми «Анализ + совет», "
-                + "чтобы получить свежий снимок и рекомендацию без игровых действий.",
-                12, Color.DKGRAY));
-        main.addView(text("Нажми RoK поверх игры, чтобы открыть меню: "
-                + "снимок, определение экрана, СТОП и возвращение в приложение. "
-                + "Кнопку можно перетаскивать. Работает только с включённым сервисом "
-                + "и скрывается вне игры.", 12, Color.DKGRAY));
+        main.addView(text("Плавающая кнопка показывает действия поверх игры.",12,Color.DKGRAY));
         main.addView(space(12));
         screenView = text("Экран: ещё не проверен", 14, Color.rgb(28, 52, 80));
         screenView.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -118,101 +114,88 @@ public final class MainActivity extends Activity {
         diagnosticView = text("Диагностика: нет свежего анализа", 12, Color.rgb(58, 76, 100));
         diagnosticView.setPadding(dp(12), dp(9), dp(12), dp(9));
         diagnosticView.setBackgroundColor(Color.rgb(233, 239, 244));
+        diagnosticView.setVisibility(View.GONE);
+        main.addView(button("Технические детали ▾", () -> {
+            technicalDetailsVisible=!technicalDetailsVisible;
+            diagnosticView.setVisibility(technicalDetailsVisible?View.VISIBLE:View.GONE);
+        }));
         main.addView(diagnosticView);
-        main.addView(text("Рекомендации основаны на распознанном экране, а не на чтении ресурсов. "
-                + "Планировщик не запускает игровые действия.", 12, Color.DKGRAY));
-        main.addView(text("Первый модуль решений даёт только подсказки по типу экрана. "
-                + "Он не проверяет ресурсы и не делает касаний.", 12, Color.DKGRAY));
         main.addView(button("Определить экран (без касаний)", () -> {
             AgentAccessibilityService svc = AgentAccessibilityService.instance();
             if (svc == null) { toast("Сначала включи сервис"); return; }
             svc.detectGameScreenAfterLaunch();
             openGame();
         }));
-        main.addView(text("Проверка через 5 секунд: профиль, здание, диалог, город, карта "
-                + "или неизвестно. Образцы profile / building / dialog сохраняются отдельно. "
-                + "Касаний не будет.", 12, Color.DKGRAY));
+        main.addView(text("Проверка через 5 секунд, без касаний.",12,Color.DKGRAY));
         main.addView(space(12));
         main.addView(button("1. Включить специальные возможности", () ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        main.addView(text("Найди «RoK Mobile Agent: управление игрой» и включи сервис. "
-                + "Доступ даётся вручную и может быть отключён в настройках Android.", 13, Color.DKGRAY));
+        main.addView(text("Включи сервис RoK в настройках Android.",12,Color.DKGRAY));
         main.addView(space(14));
 
-        main.addView(heading("Каталог зданий"));
-        main.addView(text("Выбери здание из каталога, открой его игровое меню и сделай снимок. "
-                + "Выдели только надпись с названием в верхней части окна: "
-                + "нажимать на саму игру при обучении не нужно.",
-                12, Color.DKGRAY));
-        BuildingCatalog.Entry[] all=BuildingCatalog.entries();
-        for (int i=0; i<all.length; i+=2) {
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                for (int j=i; j<Math.min(i+2,all.length); j++) {
-                    BuildingCatalog.Entry entry=all[j];
-                    Button item=button(entry.label, () -> selectBuilding(entry.id));
-                    item.setTag(entry.id);
-                    item.setTextSize(12);
-                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(58),1);
-                    lp.setMargins(dp(2),dp(2),dp(2),dp(2));
-                    row.addView(item,lp);
-                    catalogButtons.add(item);
-                }
-                main.addView(row);
-        }
-        catalogSelectionView=text("Выбрано: Ратуша",13,Color.rgb(28,52,80));
+        main.addView(heading("Здания и метки"));
+        main.addView(button("Выбрать здание из каталога", this::showBuildingCatalog));
+        catalogSelectionView=text("Выбрано: Ратуша",14,Color.rgb(28,52,80));
         main.addView(catalogSelectionView);
-        main.addView(space(12));
+        main.addView(text("Открой город, сделай снимок и поставь метку на нужное здание.",
+                12,Color.DKGRAY));
+        main.addView(space(10));
 
-        main.addView(heading("Снимок и обучение кнопок / меню"));
-        main.addView(text("Для конкретных зданий сохраняй Tavern, townhall или building_*. "
-                + "Когда два здания дают похожие оценки, выдели только надпись в шапке "
-                + "окна и сохрани её как id_townhall или id_tavern. "
-                + "Программа также анализирует первое слово на уже обученных образцах "
-                + "полного окна. Это дополнительный образец, старые не удаляй. "
-                + "После сохранения нажми «Анализ + совет».",
-                12, Color.DKGRAY));
-        main.addView(text("Для определения меню сохрани отдельные образцы с именами profile "
-                + "(заголовок профиля правителя), building (уникальный заголовок здания) "
-                + "или dialog (уникальный заголовок окна). Выделяй характерный фрагмент "
-                + "самого меню, не фон игры. Распознавание не выполняет касаний.",
-                12, Color.DKGRAY));
-        main.addView(button("2. Открыть игру и сделать снимок через 5 секунд", () -> {
-            AgentAccessibilityService svc = AgentAccessibilityService.instance();
-            if (svc == null) { toast("Сначала включи сервис специальных возможностей"); return; }
+        main.addView(button("Сделать снимок игры через 5 секунд", () -> {
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null) { toast("Включи сервис специальных возможностей"); return; }
             svc.captureAfterLaunch();
             openGame();
         }));
-        main.addView(text("Вернись в это приложение после снимка. На изображении проведи пальцем "
-                + "по кнопке, чтобы выделить область. Для надёжности выбирай кнопку целиком.", 13, Color.DKGRAY));
+        main.addView(text("После снимка вернись сюда и нажми «Поставить метку».",
+                12,Color.DKGRAY));
 
         cropView = new RegionSelectorView(this);
         LinearLayout.LayoutParams cropParams = new LinearLayout.LayoutParams(-1, dp(250));
         cropParams.topMargin = dp(8);
         cropParams.bottomMargin = dp(8);
         main.addView(cropView, cropParams);
-        main.addView(text("Имя кнопки (латиница, например map или search):", 13, Color.DKGRAY));
+        main.addView(button("📍 Поставить метку выбранного здания", () -> {
+            if(lastImage==null) { toast("Сначала сделай снимок города"); return; }
+            BuildingCatalog.Entry selected=BuildingCatalog.get(selectedBuildingId);
+            cropView.setMarkerMode(true,(x,y) -> saveBuildingMarker(x,y));
+            toast("Коснись центра здания «"+selected.label+"» на снимке");
+        }));
+        main.addView(button("Проверить метки на текущем снимке", this::verifyBuildingMarkers));
+        markerStatusView=text("Метки ещё не добавлены",12,Color.rgb(40,65,90));
+        main.addView(markerStatusView);
+        main.addView(button("Управление снимками и метками", this::showTemplateManager));
+        main.addView(space(12));
+        LinearLayout advanced=new LinearLayout(this);
+        advanced.setOrientation(LinearLayout.VERTICAL);
+        main.addView(button("Дополнительные инструменты ▾", () -> {
+            boolean visible=advanced.getVisibility()==View.VISIBLE;
+            advanced.setVisibility(visible?View.GONE:View.VISIBLE);
+        }));
+        main.addView(advanced);
+        advanced.setVisibility(View.GONE);
+        advanced.addView(text("Имя кнопки (латиница, например map или search):", 13, Color.DKGRAY));
         nameField = new EditText(this);
         nameField.setSingleLine(true);
         nameField.setText("map");
         nameField.setSelectAllOnFocus(true);
-        main.addView(nameField);
-        main.addView(button("3. Сохранить выделенную кнопку", this::saveTemplate));
-        main.addView(button("Сохранить название выбранного здания", () ->
+        advanced.addView(nameField);
+        advanced.addView(button("3. Сохранить выделенную кнопку", this::saveTemplate));
+        advanced.addView(button("Сохранить название выбранного здания", () ->
                 saveTemplateNamed("id_" + selectedBuildingId, true)));
-        main.addView(button("Сохранить уникальную деталь здания", () ->
+        advanced.addView(button("Сохранить уникальную деталь здания", () ->
                 saveTemplateNamed("building_" + selectedBuildingId, false)));
-        main.addView(text("Для названия выделяй только слово «Ратуша», «Таверна» и т. п. "
+        advanced.addView(text("Для названия выделяй только слово «Ратуша», «Таверна» и т. п. "
                 + "Высота области должна быть достаточной для распознавания (обычно 25–40 пикселей). "
                 + "Для уникальной детали выбирай отличительную часть здания, "
                 + "но не общую рамку окна. Ранее обученные шаблоны сохраняются.",
                 12, Color.DKGRAY));
         templateList = text("Сохранённых образцов пока нет", 12, Color.DKGRAY);
-        main.addView(templateList);
-        main.addView(space(16));
+        advanced.addView(templateList);
+        advanced.addView(space(16));
 
-        main.addView(heading("Проверка и сценарий"));
-        main.addView(button("4. Найти и нажать эту кнопку один раз", () -> {
+        advanced.addView(heading("Проверка и сценарий"));
+        advanced.addView(button("4. Найти и нажать эту кнопку один раз", () -> {
             String name = nameField.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
             new AlertDialog.Builder(this).setTitle("Подтвердить касание")
                     .setMessage("Через 5 секунд программа найдёт образец «" + name
@@ -221,12 +204,12 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Запустить", (d, w) -> run(Arrays.asList(name)))
                     .show();
         }));
-        main.addView(text("Сценарий: имена сохранённых кнопок через запятую (не более 6):", 13, Color.DKGRAY));
+        advanced.addView(text("Сценарий: имена сохранённых кнопок через запятую (не более 6):", 13, Color.DKGRAY));
         stepsField = new EditText(this);
         stepsField.setSingleLine(true);
         stepsField.setHint("map, search, confirm");
-        main.addView(stepsField);
-        main.addView(button("Запустить сценарий (максимум 6 касаний)", () -> {
+        advanced.addView(stepsField);
+        advanced.addView(button("Запустить сценарий (максимум 6 касаний)", () -> {
             String raw = stepsField.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
             List<String> sequence = new ArrayList<>();
             for (String piece : raw.split(",")) {
@@ -241,13 +224,13 @@ public final class MainActivity extends Activity {
                     .setPositiveButton("Запустить", (d, w) -> run(sequence))
                     .show();
         }));
-        main.addView(button("СТОП — отменить действия", () -> {
+        advanced.addView(button("СТОП — отменить действия", () -> {
             AgentAccessibilityService svc = AgentAccessibilityService.instance();
             if (svc != null) svc.stopNow("Остановлено пользователем");
             else getSharedPreferences("agent", MODE_PRIVATE).edit().putBoolean("allowed", false).apply();
             refresh();
         }));
-        main.addView(space(12));
+        advanced.addView(space(12));
         main.addView(text("Важно: это не самостоятельный ИИ, а прототип распознавания кнопок и сценариев. "
                 + "Игра может заблокировать аккаунт за использование ботов. Программа не имеет доступа к интернету "
                 + "и не обходит защитные механизмы игры.", 13, Color.rgb(117, 48, 28)));
@@ -298,6 +281,19 @@ public final class MainActivity extends Activity {
         updateCatalogControls();
     }
 
+    private void showBuildingCatalog() {
+        BuildingCatalog.Entry[] entries=BuildingCatalog.entries();
+        String[] items=new String[entries.length];
+        for(int i=0;i<entries.length;i++) {
+            BuildingCatalog.Entry entry=entries[i];
+            boolean marked=BuildingMarkerStore.get(this,entry.id)!=null;
+            items[i]=entry.icon+"  "+entry.label+(marked?"   ✓ метка":"");
+        }
+        new AlertDialog.Builder(this).setTitle("Выбрать здание")
+                .setItems(items,(dialog,which)->selectBuilding(entries[which].id))
+                .setNegativeButton("Отмена",null).show();
+    }
+
     private void updateCatalogControls() {
         if (catalogSelectionView == null) return;
         for (Button b : catalogButtons) {
@@ -318,10 +314,11 @@ public final class MainActivity extends Activity {
         boolean hasTitle=new File(folder,current.titleTemplate()+".png").isFile();
         boolean hasDetail=new File(folder,current.featureTemplate()+".png").isFile()
                 || new File(folder,current.id+".png").isFile();
-        catalogSelectionView.setText("Выбрано: "+current.label
-                +"\nНазвание: "+(hasTitle?"обучено ✓":"не обучено")
-                +" • Деталь: "+(hasDetail?"сохранена":"не сохранена")
-                +"\nСохраняй название отдельно — другие здания не должны его заменять.");
+        boolean marker=BuildingMarkerStore.get(this,current.id)!=null;
+        catalogSelectionView.setText(current.icon+" "+current.label
+                +" • метка: "+(marker?"есть":"нет")
+                +" • название: "+(hasTitle?"есть":"нет")
+                +" • деталь: "+(hasDetail?"есть":"нет"));
     }
 
     private void saveTemplate() {
@@ -387,8 +384,10 @@ public final class MainActivity extends Activity {
         String status = getSharedPreferences("agent", MODE_PRIVATE)
                 .getString("status", "Готово к настройке");
         statusView.setText((connected ? "Сервис: ВКЛЮЧЁН" : "Сервис: ВЫКЛЮЧЕН") + "\n" + status);
-        screenView.setText(getSharedPreferences("agent", MODE_PRIVATE)
-                .getString("screen_state", "Экран: ещё не проверен"));
+        String rawScreen=getSharedPreferences("agent", MODE_PRIVATE)
+                .getString("screen_state", "Экран: ещё не проверен");
+        int detailsStart=rawScreen.indexOf(" (map ");
+        screenView.setText(detailsStart>=0 ? rawScreen.substring(0,detailsStart) : rawScreen);
         String adviceTitle = getSharedPreferences("agent", MODE_PRIVATE)
                 .getString("recommendation_title", "Сначала определи экран");
         String adviceReason = getSharedPreferences("agent", MODE_PRIVATE)
@@ -404,7 +403,7 @@ public final class MainActivity extends Activity {
         String history = prefs.getString("diagnostic_events", "");
         int end = history.indexOf('\n');
         if (end > 0) history = history.substring(0, end);
-        diagnosticView.setText("Проверка: " + freshness
+        diagnosticView.setText("Полный экран: " + rawScreen + "\nПроверка: " + freshness
                 + "\nПочему: " + prefs.getString("vision_reason", "ещё нет диагностики")
                 + "\nСледующая задача: " + prefs.getString("planned_task", "Уточнить экран")
                 + "\nСтатус: " + prefs.getString("planned_task_status", "ЗАБЛОКИРОВАНО")
@@ -418,10 +417,12 @@ public final class MainActivity extends Activity {
                 if (lastImage != null) lastImage.recycle();
                 lastImage = loaded;
                 loadedScreenshotMtime = latest.lastModified();
+                refreshMarkerIcons();
             }
         }
         updateTemplateList();
         updateCatalogControls();
+        updateMarkerStatus();
     }
 
     private void updateTemplateList() {
