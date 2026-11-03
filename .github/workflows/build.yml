@@ -1,5 +1,5 @@
-name: Build RoK Mobile Agent v0.2.3
-run-name: RoK Mobile Agent v0.2.3
+name: Build RoK Mobile Agent v0.2.4
+run-name: RoK Mobile Agent v0.2.4
 
 on:
   push:
@@ -93,14 +93,14 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs --verbose "$APK" | tee /tmp/rok_signer.txt
           grep -F 'Signer #1 certificate SHA-256 digest: eec75622f57c1a1bdd35d4cd5cbf9489cc1a9b8a1401236f4aad372f590d85bf' /tmp/rok_signer.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "versionCode='14' versionName='0.2.3'"
-          mv "$APK" android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.3.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep "versionCode='15' versionName='0.2.4'"
+          mv "$APK" android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.4.apk
 
       - uses: actions/upload-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
-          name: RoK-Mobile-Agent-v0.2.3-signed
-          path: android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.3.apk
+          name: RoK-Mobile-Agent-v0.2.4-signed
+          path: android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.4.apk
           if-no-files-found: error
 
       - name: Publish signed GitHub prerelease
@@ -109,13 +109,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          if gh release view v0.2.3 >/dev/null 2>&1; then
-            echo "v0.2.3 exists; not overwriting an already published APK."
+          if gh release view v0.2.4 >/dev/null 2>&1; then
+            echo "v0.2.4 exists; not overwriting an already published APK."
           else
-            gh release create v0.2.3 \
-              android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.3.apk \
+            gh release create v0.2.4 \
+              android/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.2.4.apk \
               --target "$GITHUB_SHA" \
-              --title "RoK Mobile Agent v0.2.3" \
-              --notes-file RELEASE_NOTES_v0.2.3.md \
+              --title "RoK Mobile Agent v0.2.4" \
+              --notes-file RELEASE_NOTES_v0.2.4.md \
               --prerelease
           fi
