@@ -29,6 +29,9 @@ jobs:
       - name: Extract project
         run: unzip -q RoK_Mobile_Agent_0_1_Source.zip -d project
 
+      - name: Improve button matching reliability
+        run: python3 patch_agent.py project/app/src/main/java/com/rok/mobileagent/AgentAccessibilityService.java
+
       - name: Build APK
         working-directory: project
         run: gradle --no-daemon assembleDebug
