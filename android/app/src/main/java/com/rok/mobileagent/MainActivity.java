@@ -53,6 +53,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        String stored=getSharedPreferences("agent",MODE_PRIVATE)
+                .getString("selected_building","townhall");
+        if(BuildingCatalog.get(stored)!=null) selectedBuildingId=BuildingCatalog.canonical(stored);
         buildUI();
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -200,7 +203,7 @@ public final class MainActivity extends Activity {
         main.addView(button("Сохранить уникальную деталь здания", () ->
                 saveTemplateNamed("building_" + selectedBuildingId, false)));
         main.addView(text("Для названия выделяй только слово «Ратуша», «Таверна» и т. п. "
-                + "Высота выделенной области — не менее 22 пикселей. "
+                + "Высота области должна быть достаточной для распознавания (обычно 25–40 пикселей). "
                 + "Для уникальной детали выбирай отличительную часть здания, "
                 + "но не общую рамку окна. Ранее обученные шаблоны сохраняются.",
                 12, Color.DKGRAY));
@@ -290,6 +293,8 @@ public final class MainActivity extends Activity {
     private void selectBuilding(String id) {
         if (BuildingCatalog.get(id) == null) return;
         selectedBuildingId=id;
+        getSharedPreferences("agent",MODE_PRIVATE).edit()
+                .putString("selected_building",id).apply();
         updateCatalogControls();
     }
 
@@ -328,11 +333,13 @@ public final class MainActivity extends Activity {
         if (!name.matches("[a-z0-9_-]{1,25}")) {
             toast("Имя: 1–25 латинских букв, цифр, _ или -"); return;
         }
+        int requiredTitleHeight=lastImage==null ? 32
+                : Math.max(22,(int)Math.ceil(9.0*lastImage.getWidth()/600.0));
         Bitmap selected = title
-                ? cropView.getSelectedCrop(48,22)
+                ? cropView.getSelectedCrop(48,requiredTitleHeight)
                 : cropView.getSelectedCrop();
         if (selected == null) {
-            toast(title ? "Выдели надпись размером минимум 48×22 пикселя"
+            toast(title ? "Выдели надпись шириной от 48 пикселей, с достаточной высотой"
                     : "Выдели область не меньше 40×40 пикселей"); return;
         }
         File dir = new File(getFilesDir(), "templates");
