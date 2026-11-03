@@ -281,6 +281,238 @@ public final class MainActivity extends Activity {
         updateCatalogControls();
     }
 
+
+    private void saveBuildingMarker(int x,int y) {
+        if(lastImage==null) {toast("Сначала сделай снимок города");return;}
+        BuildingCatalog.Entry entry=BuildingCatalog.get(selectedBuildingId);
+        MarkerGeometry.Box box=MarkerGeometry.anchorCrop(
+                lastImage.getWidth(),lastImage.getHeight(),x,y);
+        if(entry==null || box==null) {toast("Не удалось выделить метку");return;}
+        File anchor=BuildingMarkerStore.imageFile(this,entry.id);
+        File dir=anchor.getParentFile();
+        if(!dir.exists()&&!dir.mkdirs()) {toast("Не удалось создать папку");return;}
+        Bitmap sample=null;
+        try {
+            sample=Bitmap.createBitmap(lastImage,box.left,box.top,box.width,box.height);
+            try(FileOutputStream out=new FileOutputStream(anchor)) {
+                if(!sample.compress(Bitmap.CompressFormat.PNG,100,out))
+                    throw new java.io.IOException("Невозможно записать PNG");
+            }
+            BuildingMarkerStore.save(this,entry.id,x,y,
+                    lastImage.getWidth(),lastImage.getHeight(),loadedScreenshotMtime);
+            refreshMarkerIcons();
+            updateMarkerStatus();
+            updateCatalogControls();
+            toast(entry.icon+" Метка «"+entry.label+"» сохранена");
+        } catch(Exception e) {
+            toast("Ошибка сохранения метки: "+e.getMessage());
+        } finally {
+            if(sample!=null)sample.recycle();
+        }
+    }
+
+    private void refreshMarkerIcons() {
+        if(cropView==null) return;
+        cropView.clearMarkerIcons();
+        if(lastImage==null) return;
+        for(BuildingMarkerStore.Marker marker:BuildingMarkerStore.all(this)) {
+            if(marker.screenshotMtime!=loadedScreenshotMtime
+                    || marker.screenWidth!=lastImage.getWidth()
+                    || marker.screenHeight!=lastImage.getHeight()) continue;
+            BuildingCatalog.Entry entry=BuildingCatalog.get(marker.id);
+            if(entry!=null)cropView.addMarkerIcon(entry.icon,marker.x,marker.y,false);
+        }
+    }
+
+    private void updateMarkerStatus() {
+        if(markerStatusView==null) return;
+        int count=BuildingMarkerStore.all(this).size();
+        markerStatusView.setText("Метки: "+count+" из "+BuildingCatalog.entries().length
+                +". Для нового снимка нажми «Проверить метки». "
+                +"После перемещения города координаты не считаются подтверждёнными.");
+    }
+
+    private static final class MarkerCandidate {
+        final BuildingMarkerStore.Marker marker;
+        final float score;
+        final int x,y;
+        MarkerCandidate(BuildingMarkerStore.Marker marker,float score,int x,int y) {
+            this.marker=marker;this.score=score;this.x=x;this.y=y;
+        }
+    }
+
+    private void verifyBuildingMarkers() {
+        File latest=new File(new File(getFilesDir(),"captures"),"latest.png");
+        final long sourceMtime=latest.lastModified();
+        if(!latest.isFile()||sourceMtime==0L) {
+            toast("Сначала сделай снимок города");return;
+        }
+        List<BuildingMarkerStore.Marker> saved=BuildingMarkerStore.all(this);
+        if(saved.isEmpty()) {toast("Сначала поставь метку хотя бы одного здания");return;}
+        markerStatusView.setText("Проверяю изображения меток на снимке…");
+        new Thread(() -> {
+            Bitmap frame=BitmapFactory.decodeFile(latest.getAbsolutePath());
+            List<MarkerCandidate> candidates=new ArrayList<>();
+            if(frame!=null) {
+                try {
+                    for(BuildingMarkerStore.Marker m:saved) {
+                        if(m.screenWidth!=frame.getWidth()||m.screenHeight!=frame.getHeight())
+                            continue; // change in resolution requires fresh training
+                        Bitmap reference=BitmapFactory.decodeFile(
+                                BuildingMarkerStore.imageFile(this,m.id).getAbsolutePath());
+                        if(reference==null)continue;
+                        try {
+                            ScreenMatcher.Result match=ScreenMatcher.locate(frame,reference,false);
+                            if(match==null)continue;
+                            int originalX=MarkerGeometry.denormalized(m.x,m.screenWidth);
+                            int originalY=MarkerGeometry.denormalized(m.y,m.screenHeight);
+                            MarkerGeometry.Box crop=MarkerGeometry.anchorCrop(
+                                    m.screenWidth,m.screenHeight,originalX,originalY);
+                            if(crop==null)continue;
+                            int targetX=match.x+originalX-(crop.left+crop.width/2);
+                            int targetY=match.y+originalY-(crop.top+crop.height/2);
+                            candidates.add(new MarkerCandidate(m,match.score,targetX,targetY));
+                        } finally { reference.recycle(); }
+                    }
+                } finally {frame.recycle();}
+            }
+            runOnUiThread(() -> {
+                if(isFinishing()||cropView==null)return;
+                if(loadedScreenshotMtime!=sourceMtime) {
+                    markerStatusView.setText("Снимок изменился, повтори проверку");
+                    return;
+                }
+                cropView.clearMarkerIcons();
+                int verified=0,ambiguous=0;
+                for(MarkerCandidate candidate:candidates) {
+                    float rival=-1f;
+                    for(MarkerCandidate other:candidates) {
+                        if(candidate==other)continue;
+                        if(Math.abs(candidate.x-other.x)<=75
+                                && Math.abs(candidate.y-other.y)<=75)
+                            rival=Math.max(rival,other.score);
+                    }
+                    if(!MarkerGeometry.confident(candidate.score,rival)) {
+                        ambiguous++;
+                        continue;
+                    }
+                    if(lastImage==null)continue;
+                    if(candidate.x<0||candidate.y<0||candidate.x>=lastImage.getWidth()
+                            ||candidate.y>=lastImage.getHeight())continue;
+                    BuildingCatalog.Entry entry=BuildingCatalog.get(candidate.marker.id);
+                    if(entry==null)continue;
+                    cropView.addMarkerIcon(entry.icon,
+                            MarkerGeometry.normalized(candidate.x,lastImage.getWidth()),
+                            MarkerGeometry.normalized(candidate.y,lastImage.getHeight()),true);
+                    verified++;
+                }
+                markerStatusView.setText("Найдено по изображению: "+verified
+                        +" из "+saved.size()
+                        +(ambiguous>0?" • неуверенных совпадений: "+ambiguous:"")
+                        +". Метки не запускают касания.");
+            });
+        },"RoK-marker-verifier").start();
+    }
+
+    private void showTemplateManager() {
+        File folder=new File(getFilesDir(),"templates");
+        File[] files=folder.listFiles((dir,name)->name.endsWith(".png"));
+        if(files==null||files.length==0) {
+            new AlertDialog.Builder(this).setTitle("Сохранённые изображения")
+                    .setMessage("Сохранённых изображений нет")
+                    .setPositiveButton("ОК",null).show();
+            return;
+        }
+        java.util.Arrays.sort(files,java.util.Comparator.comparing(File::getName));
+        String[] titles=new String[files.length];
+        for(int i=0;i<files.length;i++) {
+            String file=files[i].getName();
+            String name=file.substring(0,file.length()-4);
+            if(name.startsWith("marker_")) {
+                BuildingCatalog.Entry entry=BuildingCatalog.get(
+                        name.substring("marker_".length()));
+                titles[i]=(entry==null?"📍":entry.icon)+"  "+file;
+            } else {
+                BuildingCatalog.Entry entry=BuildingCatalog.get(name);
+                titles[i]=(entry==null?"🖼":entry.icon)+"  "+file;
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("Сохранённые изображения: "+files.length)
+                .setItems(titles,(dialog,which)->showTemplateDetails(files[which]))
+                .setNeutralButton("Очистить все", (dialog,which)->confirmClearTemplates())
+                .setNegativeButton("Закрыть",null).show();
+    }
+
+    private void showTemplateDetails(File file) {
+        if(!file.isFile()) {toast("Изображение уже удалено");return;}
+        android.widget.ImageView image=new android.widget.ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setMaxHeight(dp(230));
+        image.setPadding(dp(10),dp(10),dp(10),dp(10));
+        image.setImageURI(android.net.Uri.fromFile(file));
+        new AlertDialog.Builder(this)
+                .setTitle(file.getName())
+                .setView(image)
+                .setNegativeButton("Назад",(d,w)->showTemplateManager())
+                .setNeutralButton("Заменить",(d,w)->{
+                    String name=file.getName().replace(".png","");
+                    if(name.startsWith("marker_")) {
+                        String id=name.substring("marker_".length());
+                        if(BuildingCatalog.get(id)!=null)selectBuilding(id);
+                        toast("Открой снимок и поставь новую метку поверх старой");
+                    } else {
+                        nameField.setText(name);
+                        toast("Сделай снимок, выдели область и сохрани повторно");
+                    }
+                })
+                .setPositiveButton("Удалить",(d,w)->confirmDeleteTemplate(file))
+                .show();
+    }
+
+    private void confirmDeleteTemplate(File file) {
+        new AlertDialog.Builder(this).setTitle("Удалить изображение?")
+                .setMessage(file.getName()+" будет удалено из приложения. Действие необратимо.")
+                .setNegativeButton("Отмена",null)
+                .setPositiveButton("Удалить",(d,w)->{
+                    boolean deleted=deleteTemplateFile(file);
+                    toast(deleted?"Удалено":"Не удалось удалить");
+                    refreshMarkerIcons();
+                    updateMarkerStatus();
+                    updateCatalogControls();
+                    updateTemplateList();
+                    showTemplateManager();
+                }).show();
+    }
+
+    private boolean deleteTemplateFile(File file) {
+        String name=file.getName();
+        if(name.startsWith("marker_")&&name.endsWith(".png")) {
+            String id=name.substring("marker_".length(),name.length()-4);
+            if(BuildingCatalog.get(id)!=null)
+                return BuildingMarkerStore.delete(this,id);
+        }
+        return !file.exists() || file.delete();
+    }
+
+    private void confirmClearTemplates() {
+        new AlertDialog.Builder(this)
+                .setTitle("Удалить все изображения?")
+                .setMessage("Все обученные кнопки, здания и метки будут удалены. "
+                        +"Настройки приложения останутся. Отменить удаление нельзя.")
+                .setNegativeButton("Отмена",null)
+                .setPositiveButton("Удалить всё",(d,w)->{
+                    File folder=new File(getFilesDir(),"templates");
+                    File[] files=folder.listFiles((dir,name)->name.endsWith(".png"));
+                    boolean ok=true;
+                    if(files!=null)for(File file:files) ok=deleteTemplateFile(file)&&ok;
+                    toast(ok?"Все изображения удалены":"Некоторые изображения не удалены");
+                    refreshMarkerIcons();
+                    updateMarkerStatus();
+                    updateCatalogControls();
+                    updateTemplateList();
+                }).show();
+    }
+
     private void showBuildingCatalog() {
         BuildingCatalog.Entry[] entries=BuildingCatalog.entries();
         String[] items=new String[entries.length];
