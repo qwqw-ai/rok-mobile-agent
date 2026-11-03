@@ -24,6 +24,7 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import com.rok.mobileagent.vision.BuildingTitleEvidence;
+import com.rok.mobileagent.vision.BuildingTitleGeometry;
 import com.rok.mobileagent.vision.ScreenDecisionEngine;
 import com.rok.mobileagent.decision.TaskPlanner;
 import com.rok.mobileagent.diagnostics.EventJournal;
@@ -288,52 +289,56 @@ public final class AgentAccessibilityService extends AccessibilityService {
         if (id.startsWith("building_")) id=id.substring("building_".length());
         if (id.equals("cityhall")) id="townhall";
         boolean explicit=hasTemplateVariant("id_"+id);
+
+        BuildingTitleGeometry.Region roi = BuildingTitleGeometry.screenHeader(
+                screen.getWidth(),screen.getHeight());
+        if (roi==null) return new BuildingTitleEvidence.Reading(-1f,explicit,false);
+
+        // The bounded region prevents background objects, buttons and the
+        // common blue window body from contributing to the title match.
+        Bitmap header=Bitmap.createBitmap(screen,roi.left,roi.top,roi.width,roi.height);
         float best=-1f;
-        boolean valid=false;
-        String[] variants=explicit
-                ? new String[]{"id_"+id,"id_"+id+"_night"}
-                : new String[]{name,name+"_night"};
-        for (String variant : variants) {
-            File file=templateFile(variant);
-            if (!file.isFile()) continue;
-            Bitmap original=BitmapFactory.decodeFile(file.getAbsolutePath());
-            if (original==null)continue;
-            Bitmap title=original;
-            try {
-                int w=original.getWidth(), h=original.getHeight();
-                if (!explicit) {
-                    float aspect=w/(float)h;
-                    if (aspect >= 3f && h <= screen.getHeight()*.20f && w>=105) {
-                        // Existing narrow heading already isolates the title.
-                    } else if (w>=220 && h>=125 && w<screen.getWidth()*.9f) {
-                        // Crop interior of window's top bar, avoiding shared borders.
-                        int x=Math.round(w*.24f), y=Math.round(h*.015f);
-                        int cw=Math.max(28,Math.round(w*.52f));
-                        int ch=Math.max(26,Math.round(h*.17f));
-                        title=Bitmap.createBitmap(original,x,y,
-                                Math.min(cw,w-x),Math.min(ch,h-y));
-                    } else continue;
+        try {
+            String[] variants=explicit
+                    ? new String[]{"id_"+id,"id_"+id+"_night"}
+                    : new String[]{name,name+"_night"};
+            for (String variant : variants) {
+                File file=templateFile(variant);
+                if (!file.isFile()) continue;
+                Bitmap original=BitmapFactory.decodeFile(file.getAbsolutePath());
+                if (original==null) continue;
+                Bitmap title=original;
+                try {
+                    if (!explicit) {
+                        BuildingTitleGeometry.Region prefix =
+                                BuildingTitleGeometry.uniqueNameFromFullWindow(
+                                        original.getWidth(),original.getHeight(),
+                                        screen.getWidth(),screen.getHeight());
+                        if (prefix != null) {
+                            title=Bitmap.createBitmap(original,prefix.left,prefix.top,
+                                    prefix.width,prefix.height);
+                        } else if (!BuildingTitleGeometry.isNarrowTitle(
+                                original.getWidth(),original.getHeight(),
+                                screen.getHeight())) {
+                            continue;
+                        }
+                    }
+                    if (title.getWidth()<45 || title.getHeight()<20
+                            || title.getWidth()>header.getWidth()
+                            || title.getHeight()>header.getHeight()) continue;
+                    ScreenMatcher.Result result=ScreenMatcher.locate(header,title,false);
+                    if (result!=null && result.score>best) best=result.score;
+                } catch (IllegalArgumentException invalidCrop) {
+                    android.util.Log.w("RoKAgent","Invalid title template geometry",invalidCrop);
+                } finally {
+                    if (title!=original) title.recycle();
+                    original.recycle();
                 }
-                if (title.getWidth()<45 || title.getHeight()<18
-                        || title.getWidth()/(float)title.getHeight()<2.2f)continue;
-                ScreenMatcher.Result result=ScreenMatcher.locate(screen,title,false);
-                if(result==null)continue;
-                boolean top=result.y>=screen.getHeight()*.025f
-                        && result.y<=screen.getHeight()*.35f
-                        && result.x>=screen.getWidth()*.19f
-                        && result.x<=screen.getWidth()*.85f;
-                if (result.score>best) {
-                    best=result.score;
-                    valid=top;
-                }
-            } catch (IllegalArgumentException ignored) {
-                // Unusable template geometry is not evidence of a building.
-            } finally {
-                if (title!=original) title.recycle();
-                original.recycle();
             }
+        } finally {
+            header.recycle();
         }
-        return new BuildingTitleEvidence.Reading(best,explicit,valid);
+        return new BuildingTitleEvidence.Reading(best,explicit,best>=0f);
     }
 
     private float menuScore(Bitmap bitmap, String name) {

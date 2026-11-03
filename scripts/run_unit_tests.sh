@@ -15,13 +15,14 @@ javac -encoding UTF-8 -d "$OUT" \
   "$S/RecommendationEngine.java" \
   "$S/vision/ScreenDecisionEngine.java" \
   "$S/vision/BuildingTitleEvidence.java" \
+  "$S/vision/BuildingTitleGeometry.java" \
   "$S/decision/TaskPlanner.java" \
   "$S/diagnostics/EventJournal.java" \
   "$TESTS/"*.java
 
 for test in PixelMatcherTest LightingMatcherTest GameScreenDetectorTest \
     MenuScreenDetectorTest NamedBuildingTest RecommendationEngineTest \
-    ScreenDecisionEngineTest BuildingTitleEvidenceTest TaskPlannerTest EventJournalTest; do
+    ScreenDecisionEngineTest BuildingTitleEvidenceTest BuildingTitleGeometryTest TaskPlannerTest EventJournalTest; do
   echo "==> $test"
   java -cp "$OUT" "$test"
 done
