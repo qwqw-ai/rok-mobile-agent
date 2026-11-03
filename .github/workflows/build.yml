@@ -1,5 +1,5 @@
-name: Build RoK Mobile Agent v0.1.8
-run-name: RoK Mobile Agent v0.1.8
+name: Build RoK Mobile Agent v0.1.9
+run-name: RoK Mobile Agent v0.1.9
 
 on:
   workflow_dispatch:
@@ -37,7 +37,7 @@ jobs:
         run: |
           cp v013/IlluminationMatcher.java project/app/src/main/java/com/rok/mobileagent/IlluminationMatcher.java
           sed -i 's/PixelMatcher.findBottomLeftButton/IlluminationMatcher.findBottomLeftButton/' project/app/src/main/java/com/rok/mobileagent/ScreenMatcher.java
-          python3 prepare_version.py project 0.1.8 9
+          python3 prepare_version.py project 0.1.9 10
 
       - name: Add read-only screen detection
         run: python3 v014/patch_state_v014.py project
@@ -53,6 +53,15 @@ jobs:
 
       - name: Add compact overlay and safe recommendations
         run: python3 v018/patch_v018.py project
+
+      - name: Recognize named building templates
+        run: python3 v019/patch_v019.py project
+
+      - name: Test named building classifier
+        run: |
+          mkdir -p /tmp/rok-building-tests
+          javac -d /tmp/rok-building-tests project/app/src/main/java/com/rok/mobileagent/NamedBuilding.java v019/NamedBuildingTest.java
+          java -cp /tmp/rok-building-tests NamedBuildingTest
 
       - name: Test recommendation rules
         run: |
@@ -117,7 +126,7 @@ jobs:
           }
           GRADLE
 
-      - name: Build signed APK v0.1.8
+      - name: Build signed APK v0.1.9
         working-directory: project
         env:
           ROK_SIGNING_PASSPHRASE: ${{ secrets.ROK_SIGNING_PASSPHRASE }}
@@ -127,24 +136,24 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs --verbose project/app/build/outputs/apk/release/app-release.apk | tee /tmp/rok_signer.txt
           grep -F 'Signer #1 certificate SHA-256 digest: eec75622f57c1a1bdd35d4cd5cbf9489cc1a9b8a1401236f4aad372f590d85bf' /tmp/rok_signer.txt
-          mv project/app/build/outputs/apk/release/app-release.apk project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.8.apk
+          mv project/app/build/outputs/apk/release/app-release.apk project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: RoK-Mobile-Agent-v0.1.8-signed
-          path: project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.8.apk
+          name: RoK-Mobile-Agent-v0.1.9-signed
+          path: project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk
           if-no-files-found: error
 
       - name: Publish signed GitHub prerelease
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v0.1.8 >/dev/null 2>&1; then
-            echo "Release v0.1.8 already exists. Leaving the existing APK untouched."
+          if gh release view v0.1.9 >/dev/null 2>&1; then
+            echo "Release v0.1.9 already exists. Leaving the existing APK untouched."
           else
-            gh release create v0.1.8 project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.8.apk \
+            gh release create v0.1.9 project/app/build/outputs/apk/release/RoK_Mobile_Agent_v0.1.9.apk \
               --target "$GITHUB_SHA" \
-              --title "RoK Mobile Agent v0.1.8" \
-              --notes-file RELEASE_NOTES_v0.1.8.md \
+              --title "RoK Mobile Agent v0.1.9" \
+              --notes-file RELEASE_NOTES_v0.1.9.md \
               --prerelease
           fi
