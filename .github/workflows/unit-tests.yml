@@ -3,7 +3,7 @@ on:
   push:
     branches:
       - main
-      - feature/0.2.1-building-titles
+      - feature/0.2.2-reference-roi
   workflow_dispatch:
 
 permissions:
