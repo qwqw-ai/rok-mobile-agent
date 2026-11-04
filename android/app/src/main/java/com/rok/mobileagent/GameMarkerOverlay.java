@@ -178,16 +178,16 @@ public final class GameMarkerOverlay {
                         float x=getWidth()*marker.x,y=getHeight()*marker.y;
                         paint.setColor(Color.argb(220,25,96,77));
                         paint.setStyle(Paint.Style.FILL);
-                        canvas.drawCircle(x,y,dp(19),paint);
+                        canvas.drawCircle(x,y,dp(11),paint);
                         paint.setColor(gold);
                         paint.setStyle(Paint.Style.STROKE);
-                        paint.setStrokeWidth(dp(2));
-                        canvas.drawCircle(x,y,dp(19),paint);
+                        paint.setStrokeWidth(dp(1));
+                        canvas.drawCircle(x,y,dp(11),paint);
                         paint.setStyle(Paint.Style.FILL);
                         paint.setColor(Color.WHITE);
-                        paint.setTextSize(dp(23));
+                        paint.setTextSize(dp(13));
                         paint.setTextAlign(Paint.Align.CENTER);
-                        canvas.drawText(marker.icon,x,y+dp(8),paint);
+                        canvas.drawText(marker.icon,x,y+dp(5),paint);
                     }
                 }
             };

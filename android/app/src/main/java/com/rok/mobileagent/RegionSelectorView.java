@@ -92,15 +92,15 @@ public final class RegionSelectorView extends View {
             float mx=imageBounds.left+imageBounds.width()*m.x;
             float my=imageBounds.top+imageBounds.height()*m.y;
             badge.setColor(m.verified ? Color.rgb(41,111,75) : Color.rgb(62,83,115));
-            canvas.drawCircle(mx,my,dp(18),badge);
+            canvas.drawCircle(mx,my,dp(10),badge);
             badge.setColor(Color.WHITE);
             badge.setStyle(Paint.Style.STROKE);
-            badge.setStrokeWidth(dp(2));
-            canvas.drawCircle(mx,my,dp(18),badge);
+            badge.setStrokeWidth(dp(1));
+            canvas.drawCircle(mx,my,dp(10),badge);
             badge.setStyle(Paint.Style.FILL);
-            badge.setTextSize(dp(20));
+            badge.setTextSize(dp(12));
             badge.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(m.icon,mx,my+dp(7),badge);
+            canvas.drawText(m.icon,mx,my+dp(4),badge);
         }
         if (selected) {
             if(markerMode) {
