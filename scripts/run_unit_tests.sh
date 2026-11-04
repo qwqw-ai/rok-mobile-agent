@@ -19,6 +19,8 @@ javac -encoding UTF-8 -d "$OUT" \
   "$S/vision/ScreenDecisionEngine.java" \
   "$S/vision/BuildingTitleEvidence.java" \
   "$S/vision/BuildingTitleGeometry.java" \
+  "$S/vision/SceneQualityGate.java" \
+  "$S/vision/SceneLighting.java" \
   "$S/decision/TaskPlanner.java" \
   "$S/diagnostics/EventJournal.java" \
   "$TESTS/"*.java
