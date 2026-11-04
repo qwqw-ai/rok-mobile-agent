@@ -248,19 +248,31 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     GestureDescription tap=new GestureDescription.Builder()
                             .addStroke(new GestureDescription.StrokeDescription(path,0,90))
                             .build();
+                    // Never let a movable overlay intercept a real game gesture.
+                    final boolean hiddenPanel=floatingPanel!=null&&floatingPanel.suspend();
+                    final boolean hiddenPins=gameMarkers!=null&&gameMarkers.suspendPins();
                     boolean dispatched=dispatchGesture(tap,new GestureResultCallback(){
+                        private void restore() {
+                            if(floatingPanel!=null)floatingPanel.resume(hiddenPanel);
+                            if(gameMarkers!=null)gameMarkers.resumePins(hiddenPins);
+                        }
                         @Override public void onCompleted(GestureDescription description) {
+                            restore();
                             if(!guidedOpenActive(ticket))return;
                             status("Касание ратуши отправлено. Проверяю меню…");
                             handler.postDelayed(()->guidedVerifyMenu(ticket),1600);
                         }
                         @Override public void onCancelled(GestureDescription description) {
+                            restore();
                             if(guidedOpenActive(ticket))
                                 finishGuidedOpen(ticket,"Android отменил касание ратуши");
                         }
                     },handler);
-                    if(!dispatched)
+                    if(!dispatched) {
+                        if(floatingPanel!=null)floatingPanel.resume(hiddenPanel);
+                        if(gameMarkers!=null)gameMarkers.resumePins(hiddenPins);
                         finishGuidedOpen(ticket,"Android не разрешил касание");
+                    }
                 });
             },"RoK-guided-townhall").start();
         },error->{
