@@ -40,18 +40,15 @@ public final class FloatingPanel {
                     .getString("screen_state", "Экран: ещё не проверен");
             android.content.SharedPreferences prefs =
                     service.getSharedPreferences("agent", Context.MODE_PRIVATE);
-            String advice = prefs.getString("recommendation_title", "Нажми «Анализ» для совета");
-            long analyzed = prefs.getLong("analysis_timestamp", 0L);
-            boolean stale = analyzed <= 0L ||
-                    System.currentTimeMillis() - analyzed > 60000L;
-            String scanStatus=prefs.getString("status","");
+            String advice = "Наблюдение → решение → действие → проверка";
+                        String scanStatus=prefs.getString("status","");
             boolean markerStatus=scanStatus.startsWith("Найдено зданий:")
                     || scanStatus.startsWith("Поиск")
                     || scanStatus.startsWith("Найдено:");
             if (stateText != null) stateText.setText(markerStatus
-                    ? scanStatus : stale?"Анализ ещё не обновлён":shortState(current));
+                    ? scanStatus : shortState(current));
             if (adviceText != null) adviceText.setText(
-                    stale ? "Нажми «Анализ + совет» для свежего результата" : advice);
+                    advice);
             if(markersButton!=null)markersButton.setText(
                     service.isMarkerTrackingEnabled() ? "Метки: вкл" : "Метки: выкл");
             handler.postDelayed(this, 1200);
@@ -172,13 +169,13 @@ public final class FloatingPanel {
             root.addView(scroll, menuParams);
             scroll.setVisibility(View.GONE);
 
-            panel.addView(text("♜ RoK Agent 0.2.8", 11, Color.rgb(248, 211, 140)));
+            panel.addView(text("♜ RoK Agent " + AgentVersion.get(service), 11, Color.rgb(248, 211, 140)));
             stateText = text("Проверка экрана", 10, Color.WHITE);
             stateText.setSingleLine(false);
             stateText.setMaxLines(2);
             stateText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             panel.addView(stateText);
-            adviceText = text("Нажми «Анализ»", 9, Color.rgb(228, 203, 174));
+            adviceText = text("Наблюдение → решение → действие → проверка", 9, Color.rgb(228, 203, 174));
             adviceText.setMaxLines(1);
             panel.addView(adviceText);
 
@@ -194,9 +191,9 @@ public final class FloatingPanel {
                 String id=service.getSharedPreferences("agent", Context.MODE_PRIVATE)
                         .getString("selected_building","townhall");
                 service.findBuildingWithCameraAfterLaunch(id);
-            }, "✦ Анализ", () -> {
+            }, "♜ Открыть ратушу", () -> {
                 collapse();
-                service.detectGameScreenAfterLaunch();
+                service.openTownHallAfterLaunch();
             });
             row(panel, "■ СТОП", () -> {
                 service.stopNow("Остановлено из плавающей панели");

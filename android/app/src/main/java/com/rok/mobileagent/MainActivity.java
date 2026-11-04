@@ -122,7 +122,7 @@ public final class MainActivity extends Activity {
         toolsContainer.setOrientation(LinearLayout.VERTICAL);
         toolsContainer.setPadding(dp(12),dp(8),dp(12),dp(12));
 
-        TextView title=text("♜  RoK Agent 0.2.8",20,Color.rgb(77,48,28));
+        TextView title=text("♜  RoK Agent " + AgentVersion.get(this),20,Color.rgb(77,48,28));
         title.setTypeface(null,1);
         main.addView(title,0);
         main.addView(text("Городская мастерская • локально",12,
@@ -146,6 +146,7 @@ public final class MainActivity extends Activity {
             openGame();
         }));
         overview.addView(button("⌖ Найти выбранное здание",this::confirmCameraSearch));
+        overview.addView(button("♜ Открыть ратушу — один проверяемый тап", this::confirmOpenTownHall));
         overview.addView(space(8));
 
         buildings.addView(heading("Мои здания"));
@@ -171,6 +172,8 @@ public final class MainActivity extends Activity {
         buildings.addView(previewRow);
         buildings.addView(space(9));
 
+        buildings.addView(text("Чтобы обучить другой ракурс или масштаб, повторно добавь уже размеченное здание. Приложение сохранит до четырёх опорных изображений.",
+                12,Color.rgb(80,96,113)));
         buildings.addView(button("＋ Добавить здание прямо в игре",()->{
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null){toast("Включи специальные возможности");return;}
@@ -348,6 +351,17 @@ public final class MainActivity extends Activity {
         }
         if(contentScroll!=null)contentScroll.post(()->contentScroll.scrollTo(0,0));
     }
+    private void confirmOpenTownHall() {
+        new AlertDialog.Builder(this).setTitle("Проверяемое действие: ратуша")
+                .setMessage("Разрешить одно касание по ратуше? Приложение дважды проверит геометрию, затем попытается подтвердить открытие игрового меню. При сомнении остановится без касания. Отменить можно кнопкой СТОП.")
+                .setNegativeButton("Отмена",null)
+                .setPositiveButton("Открыть",(d,w)->{
+                    AgentAccessibilityService svc=AgentAccessibilityService.instance();
+                    if(svc==null){toast("Включи сервис");return;}
+                    svc.openTownHallAfterLaunch();
+                    openGame();
+                }).show();
+    }
     private void confirmCameraSearch() {
         BuildingCatalog.Entry entry=BuildingCatalog.get(selectedBuildingId);
         if(entry==null)return;
@@ -455,6 +469,8 @@ public final class MainActivity extends Activity {
                 if(!sample.compress(Bitmap.CompressFormat.PNG,100,out))
                     throw new java.io.IOException("Невозможно записать PNG");
             }
+            // Preserve the previous reference for a different camera/lighting view.
+            SceneVariantStore.archiveBeforeReplace(this,entry.id);
             // A complete scene is needed to distinguish same-looking buildings by
             // their neighbors; the existing small crop remains backward-compatible.
             try(FileOutputStream out=new FileOutputStream(

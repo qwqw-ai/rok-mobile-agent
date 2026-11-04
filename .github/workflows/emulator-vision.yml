@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/vision-0.3.0-rewrite
+      - feature/agent-0.4.0-foundation
   workflow_dispatch:
 
 permissions:
