@@ -146,7 +146,13 @@ public final class MainActivity extends Activity {
             openGame();
         }));
         overview.addView(button("⌖ Найти выбранное здание",this::confirmCameraSearch));
-        overview.addView(button("♜ Открыть ратушу — один проверяемый тап", this::confirmOpenTownHall));
+        overview.addView(button("♜ Открыть выбранное: ратуша / таверна", this::confirmOpenSelectedBuilding));
+        overview.addView(button("OCR: проверить открытое меню без касаний", () -> {
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null){toast("Включи сервис");return;}
+            svc.inspectOpenMenuAfterLaunch();
+            openGame();
+        }));
         overview.addView(space(8));
 
         buildings.addView(heading("Мои здания"));
@@ -205,6 +211,7 @@ public final class MainActivity extends Activity {
         }));
         map.addView(button("⌖ Найти выбранное здание — двигать камеру",
                 this::confirmCameraSearch));
+        map.addView(button("Проверяемо открыть выбранное",this::confirmOpenSelectedBuilding));
         map.addView(text("Камера сдвигается только по твоей команде. "
                 +"Поиск не гарантирует результат или возврат к исходному виду.",
                 12,Color.rgb(105,75,47)));
@@ -351,14 +358,19 @@ public final class MainActivity extends Activity {
         }
         if(contentScroll!=null)contentScroll.post(()->contentScroll.scrollTo(0,0));
     }
-    private void confirmOpenTownHall() {
-        new AlertDialog.Builder(this).setTitle("Проверяемое действие: ратуша")
-                .setMessage("Разрешить одно касание по ратуше? Приложение дважды проверит геометрию, затем попытается подтвердить открытие игрового меню. При сомнении остановится без касания. Отменить можно кнопкой СТОП.")
+    private void confirmOpenSelectedBuilding() {
+        BuildingCatalog.Entry building=BuildingCatalog.get(selectedBuildingId);
+        if(building==null)return;
+        new AlertDialog.Builder(this).setTitle("Проверяемое открытие: "+building.label)
+                .setMessage("Разрешить одно касание выбранного здания? " +
+                        "Внешний вид будет проверен двумя кадрами, а идентичность — " +
+                        "по тексту открытого меню (OCR русский/английский). " +
+                        "При неуверенности агент остановится. Кнопка СТОП отменяет действие.")
                 .setNegativeButton("Отмена",null)
                 .setPositiveButton("Открыть",(d,w)->{
                     AgentAccessibilityService svc=AgentAccessibilityService.instance();
                     if(svc==null){toast("Включи сервис");return;}
-                    svc.openTownHallAfterLaunch();
+                    svc.openBuildingAfterLaunch(building.id);
                     openGame();
                 }).show();
     }

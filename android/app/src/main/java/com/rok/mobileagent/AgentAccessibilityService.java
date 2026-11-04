@@ -30,6 +30,7 @@ import com.rok.mobileagent.vision.BuildingTitleGeometry;
 import com.rok.mobileagent.vision.ScreenDecisionEngine;
 import com.rok.mobileagent.vision.BuildingVisionEngine;
 import com.rok.mobileagent.vision.SceneLighting;
+import com.rok.mobileagent.vision.MenuTextOcr;
 import com.rok.mobileagent.decision.TaskPlanner;
 import com.rok.mobileagent.decision.TargetLockGate;
 import com.rok.mobileagent.diagnostics.EventJournal;
@@ -50,6 +51,9 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private GameMarkerOverlay gameMarkers;
     private final MarkerTrackingGate markerGate=new MarkerTrackingGate();
     private final BuildingVisionEngine buildingVision=new BuildingVisionEngine();
+    private MenuTextOcr menuOcr;
+    private String guidedTarget="townhall";
+    private TargetLockGate.Reading guidedTapReading;
     private Bitmap cameraBeforeSwipe;
     private boolean trackingEnabled, markerScanning, markerEditorBusy, editorPanelHidden;
     private boolean cameraSearchBusy;
@@ -75,6 +79,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
         status("Сервис специальных возможностей активен");
         floatingPanel = new FloatingPanel(this);
         gameMarkers = new GameMarkerOverlay(this);
+        menuOcr = new MenuTextOcr(this);
         handler.postDelayed(() -> {
             if (floatingPanel != null) floatingPanel.sync(onGame());
         }, 700);
@@ -103,6 +108,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     @Override public void onDestroy() {
         disableMarkerTracking();
         buildingVision.reset();
+        if(menuOcr!=null)menuOcr.close();
         if (gameMarkers != null) {gameMarkers.remove();gameMarkers=null;}
         if (floatingPanel != null) { floatingPanel.remove(); floatingPanel = null; }
         stopNow("Сервис отключён");
@@ -160,24 +166,60 @@ public final class AgentAccessibilityService extends AccessibilityService {
      * Never taps a toolbar, never chooses a paid upgrade, and never claims menu
      * identity without independently trained heading evidence.
      */
-    public void openTownHallAfterLaunch() {
+    public void openTownHallAfterLaunch() { openBuildingAfterLaunch("townhall"); }
+
+    /** A user-selected building; identity is only confirmed after reading the opened menu. */
+    public void openBuildingAfterLaunch(String buildingId) {
+        final String id=BuildingCatalog.canonical(buildingId);
+        if(!"townhall".equals(id) && !"tavern".equals(id)) {
+            status("Проверяемое открытие пока доступно для ратуши и таверны");
+            return;
+        }
         if(running || cameraSearchBusy || markerEditorBusy || guidedOpenBusy || markerScanning) {
-            status("Останови текущую задачу перед открытием ратуши");return;
+            status("Останови текущую задачу перед открытием здания");return;
         }
         final long ticket=++guidedOpenSession;
-        status("Через 5 секунд проверю ратушу. СТОП отменяет касание");
+        guidedTarget=id;
+        guidedTapReading=null;
+        status("Через 5 секунд проверю "+BuildingCatalog.get(id).label+". СТОП отменяет касание");
         handler.postDelayed(()->{
             if(ticket!=guidedOpenSession)return;
             if(!onGame()) {status("Открытие отменено: игра не на экране");return;}
-            if(BuildingMarkerStore.get(this,"townhall")==null ||
-                    !BuildingMarkerStore.sceneFile(this,"townhall").isFile()) {
-                status("Для безопасного открытия нужно заново разметить ратушу в игре");
+            if(BuildingMarkerStore.get(this,id)==null ||
+                    !BuildingMarkerStore.sceneFile(this,id).isFile()) {
+                status("Сначала добавь здание «"+BuildingCatalog.get(id).label+"» в игре");
                 return;
             }
             resumeMarkerTrackingAfterOpen=trackingEnabled;
             if(trackingEnabled)disableMarkerTracking();
             guidedOpenBusy=true;
             guidedOpenFrame(ticket,null);
+        },5000);
+    }
+
+    /** Independently validates a manually opened building menu, without any tap. */
+    public void inspectOpenMenuAfterLaunch() {
+        if(running || cameraSearchBusy || guidedOpenBusy || markerEditorBusy) {
+            status("Сначала останови текущую задачу");return;
+        }
+        final int request=++token;
+        status("Через 5 секунд прочитаю открытое меню. Открой здание в игре");
+        handler.postDelayed(()->{
+            if(request!=token || !onGame())return;
+            grabScreen(bitmap->new Thread(()->{
+                MenuTextOcr.Reading read=null;
+                try {if(menuOcr!=null)read=menuOcr.identify(bitmap);}
+                catch(RuntimeException error){Log.w("RoKOCR","Manual menu check failed",error);}
+                finally {bitmap.recycle();}
+                final MenuTextOcr.Reading result=read;
+                handler.post(()->{
+                    if(request!=token || !onGame())return;
+                    if(result==null)status("OCR: название не подтверждено. Открой полное меню здания");
+                    else status("OCR подтвердил: "+BuildingCatalog.get(result.id).label+
+                            " (качество текста "+result.confidence+"%). Касаний не было");
+                });
+            },"RoK-ocr-menu-inspection").start(),
+            error->status("Не удалось получить снимок меню: "+error));
         },5000);
     }
 
@@ -201,16 +243,17 @@ public final class AgentAccessibilityService extends AccessibilityService {
             if(!guidedOpenActive(ticket)){bitmap.recycle();return;}
             final int imageWidth=bitmap.getWidth(),imageHeight=bitmap.getHeight();
             final long capturedAt=android.os.SystemClock.elapsedRealtime();
+            final String target=guidedTarget;
             new Thread(()->{
                 TargetLockGate.Reading current=null;
                 try {
-                    BuildingMarkerStore.Marker marker=BuildingMarkerStore.get(this,"townhall");
+                    BuildingMarkerStore.Marker marker=BuildingMarkerStore.get(this,target);
                     if(marker!=null) {
                         BuildingVisionEngine.Frame live=buildingVision.prepare(bitmap);
                         if(live!=null)try {
                             BuildingVisionEngine.Observation observation=buildingVision.locateAcrossViews(
-                                    live,marker,SceneVariantStore.views(this,"townhall"),
-                                    BuildingMarkerStore.imageFile(this,"townhall"));
+                                    live,marker,SceneVariantStore.views(this,target),
+                                    BuildingMarkerStore.imageFile(this,target));
                             if(observation!=null)current=new TargetLockGate.Reading(
                                 observation.x,observation.y,observation.confidence,
                                 observation.inliers,observation.scene,capturedAt);
@@ -223,11 +266,11 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 handler.post(()->{
                     if(!guidedOpenActive(ticket))return;
                     if(found==null) {
-                        finishGuidedOpen(ticket,"Ратуша не подтверждена — касаний не было");
+                        finishGuidedOpen(ticket,"Здание не обнаружено по геометрии — касаний не было");
                         return;
                     }
                     if(previous==null) {
-                        status("Ратуша обнаружена. Проверяю независимым кадром");
+                        status("Здание найдено по изображению. Проверяю вторым кадром");
                         handler.postDelayed(()->guidedOpenFrame(ticket,found),850);
                         return;
                     }
@@ -244,6 +287,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                         finishGuidedOpen(ticket,"Геометрия экрана изменилась — касание отменено");
                         return;
                     }
+                    guidedTapReading=found;
                     Path path=new Path();path.moveTo(x,y);
                     GestureDescription tap=new GestureDescription.Builder()
                             .addStroke(new GestureDescription.StrokeDescription(path,0,90))
@@ -259,13 +303,13 @@ public final class AgentAccessibilityService extends AccessibilityService {
                         @Override public void onCompleted(GestureDescription description) {
                             restore();
                             if(!guidedOpenActive(ticket))return;
-                            status("Касание ратуши отправлено. Проверяю меню…");
+                            status("Касание выполнено. Проверяю имя здания через OCR…");
                             handler.postDelayed(()->guidedVerifyMenu(ticket),1600);
                         }
                         @Override public void onCancelled(GestureDescription description) {
                             restore();
                             if(guidedOpenActive(ticket))
-                                finishGuidedOpen(ticket,"Android отменил касание ратуши");
+                                finishGuidedOpen(ticket,"Android отменил касание здания");
                         }
                     },handler);
                     if(!dispatched) {
@@ -287,21 +331,27 @@ public final class AgentAccessibilityService extends AccessibilityService {
             new Thread(()->{
                 String result;
                 try {
-                    BuildingMatch named=findByTrainedTitles(bitmap);
-                    if(named!=null && named.titleConfirmed &&
-                            "townhall".equals(BuildingCatalog.canonical(named.name))) {
-                        result="Ратуша открыта: название меню подтверждено";
-                    } else if(named!=null && named.titleConfirmed) {
-                        result="Открылось другое здание — действие остановлено";
+                    MenuTextOcr.Reading read=menuOcr==null?null:menuOcr.identify(bitmap);
+                    if(read!=null) {
+                        String actual=read.id;
+                        TargetLockGate.Reading at=guidedTapReading;
+                        if(at!=null)ConfirmedBuildingStore.record(this,actual,at.x,at.y,
+                                bitmap.getWidth(),bitmap.getHeight());
+                        if(actual.equals(guidedTarget)) {
+                            result="Подтверждено по тексту меню: "+
+                                    BuildingCatalog.get(actual).label+" (OCR "+read.confidence+"%)";
+                        } else {
+                            result="Открыто ДРУГОЕ здание: "+BuildingCatalog.get(actual).label+
+                                    ". Ожидалось: "+BuildingCatalog.get(guidedTarget).label;
+                        }
                     } else {
-                        // Generic game-screen detection is not identity evidence.
-                        // Do not claim success without the independently trained title.
-                        result="Касание выполнено, но заголовок ратуши не подтверждён. " +
-                                "Проверь экран вручную и обучи заголовок для автоматической проверки";
+                        // Never claim success from visual similarity alone.
+                        result="Касание выполнено, но OCR не подтвердил название здания. " +
+                                "Открой полное меню и проверь его через кнопку OCR";
                     }
                 } catch(Exception error) {
-                    Log.w("RoKAgent","Cannot verify City Hall menu",error);
-                    result="Касание выполнено, но проверка меню завершилась ошибкой";
+                    Log.w("RoKAgent","Cannot verify opened building",error);
+                    result="Касание выполнено, но OCR завершился ошибкой";
                 } finally {bitmap.recycle();}
                 final String message=result;
                 handler.post(()->{
@@ -999,6 +1049,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
         resumeMarkerTrackingAfterSearch=false;
         guidedOpenSession++;
         guidedOpenBusy=false;
+        guidedTapReading=null;
         resumeMarkerTrackingAfterOpen=false;
         if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         if(markerEditorBusy)finishMarkerEditor("Разметка остановлена");

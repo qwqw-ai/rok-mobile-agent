@@ -23,7 +23,8 @@ android {
 
 dependencies {
     // Official OpenCV Android AAR; inference and all images remain on-device.
-    implementation 'org.opencv:opencv:4.11.0'\n    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
+    implementation 'org.opencv:opencv:4.11.0'
+    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
