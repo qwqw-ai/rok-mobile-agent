@@ -58,7 +58,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private long guidedOpenSession;
     private long cameraSearchSession;
     private long markerSession=0;
-    private static final long MARKER_REFRESH_MS=7000L;
+    private static final long MARKER_REFRESH_MS=2400L;
     private final Runnable markerRefresh=new Runnable() {
         @Override public void run() {
             if(!trackingEnabled)return;
@@ -595,7 +595,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
         }
         final long session=markerSession;
         markerScanning=true;
-        if(gameMarkers!=null)gameMarkers.removePins();
+        // Keep the previous pins only until this fresh geometric scan completes.
+        // Screenshot capture itself temporarily hides the overlays.
         grabScreen(bitmap->{
             new Thread(()->{
                 List<MarkerTrackingGate.Candidate> candidates=new ArrayList<>();
