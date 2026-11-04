@@ -208,8 +208,10 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     }
                     if(before!=null)movement=buildingVision.estimateMotion(before,bitmap);
                     int w=Math.min(640,bitmap.getWidth());
-                    snapshot=Bitmap.createScaledBitmap(bitmap,w,Math.max(1,
-                        Math.round(bitmap.getHeight()*w/(float)bitmap.getWidth())),true);
+                    int h=Math.max(1,Math.round(bitmap.getHeight()*w/(float)bitmap.getWidth()));
+                    snapshot=(w==bitmap.getWidth()&&h==bitmap.getHeight())
+                        ?bitmap.copy(Bitmap.Config.ARGB_8888,false)
+                        :Bitmap.createScaledBitmap(bitmap,w,h,true);
                 } catch(RuntimeException error) {
                     Log.w("RoKVision","Camera search failed",error);
                 } finally {
@@ -822,6 +824,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     public void stopNow(String message) {
         cameraSearchSession++;
         cameraSearchBusy=false;
+        if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         if(markerEditorBusy)finishMarkerEditor("Разметка остановлена");
         if(trackingEnabled)disableMarkerTracking();
         token++;
