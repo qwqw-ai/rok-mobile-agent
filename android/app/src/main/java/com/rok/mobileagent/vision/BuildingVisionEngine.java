@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory;
 import android.util.Log;
 import com.rok.mobileagent.BuildingMarkerStore;
 import com.rok.mobileagent.MarkerGeometry;
+import com.rok.mobileagent.SceneVariantStore;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -148,6 +149,41 @@ public final class BuildingVisionEngine {
         return null;
     }
 
+    /**
+     * Search user-labelled scene viewpoints independently. A conflicting pair of
+     * successful projections is an ambiguous result, not permission to guess.
+     * Small crops remain a compatibility fallback only for legacy markers
+     * without a complete reference scene.
+     */
+    public synchronized Observation locateAcrossViews(Frame live,
+            BuildingMarkerStore.Marker marker,
+            List<SceneVariantStore.View> views,File legacyCrop) {
+        if(live==null || !live.usable() || marker==null)return null;
+        if(views==null || views.isEmpty())
+            return locate(live,marker,null,legacyCrop);
+        Observation best=null;
+        try {
+            for(SceneVariantStore.View view:views) {
+                if(view==null || view.file==null || !view.file.isFile())continue;
+                Frame reference=load("multi:"+marker.id+":"+view.file.getName(),
+                        view.file,true);
+                if(reference==null || !reference.usable())continue;
+                Observation hit=project(reference,live,view.anchorX,view.anchorY,true);
+                if(hit==null)continue;
+                if(best!=null && (Math.abs(best.x-hit.x)>.045f ||
+                                  Math.abs(best.y-hit.y)>.07f)) {
+                    Log.w("RoKVision","Conflicting scene viewpoints for "+marker.id);
+                    return null;
+                }
+                if(best==null || hit.inliers>best.inliers)best=hit;
+            }
+        } catch(RuntimeException error) {
+            Log.w("RoKVision","Multi-view matching failed for "+marker.id,error);
+            return null;
+        }
+        return best;
+    }
+
     /** Visual proof that a camera gesture moved the city (not proof of target visibility). */
     public Motion estimateMotion(Bitmap before,Bitmap after) {
         if(before==null||after==null||!available())
@@ -159,7 +195,8 @@ public final class BuildingVisionEngine {
             if(model==null)return new Motion(false,0,1,0);
             Point center=model.projected;
             double dist=Math.hypot(center.x-b.gray.cols()*.5,center.y-b.gray.rows()*.5);
-            return new Motion(true,(float)(dist/b.resize),(float)model.zoom,model.inliers);
+            return new Motion(true,(float)(dist/b.resize),
+                    (float)(model.zoom*a.resize/b.resize),model.inliers);
         } catch(RuntimeException error) {
             return new Motion(false,0,1,0);
         } finally {
