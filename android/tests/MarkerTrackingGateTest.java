@@ -22,6 +22,10 @@ public final class MarkerTrackingGateTest {
         g.reset();
         check(g.accept(frame).isEmpty(),"reset removes confirmation");
         check(g.accept(frame).size()==1,"reconfirmation");
-        System.out.println("MarkerTrackingGate: 10 cases passed");
+        g.reset();
+        List<MarkerTrackingGate.Candidate> near=Arrays.asList(c("townhall",.4f,.5f,.956f));
+        check(g.accept(near).isEmpty(),"moderate first frame cannot confirm");
+        check(g.accept(near).size()==1,"moderate score needs temporal confirmation");
+        System.out.println("MarkerTrackingGate: 12 cases passed");
     }
 }
