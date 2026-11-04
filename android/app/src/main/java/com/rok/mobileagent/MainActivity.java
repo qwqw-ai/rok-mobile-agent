@@ -701,10 +701,19 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() {
         handler.removeCallbacks(refreshTask);
         if (lastImage != null) { cropView.setScreenshot(null); lastImage.recycle(); lastImage = null; }
+        if(referenceImage!=null)referenceImage.setImageDrawable(null);
+        if(lastPreviewBitmap!=null){lastPreviewBitmap.recycle();lastPreviewBitmap=null;}
         super.onDestroy();
     }
 
     private void refresh() {
+        String savedSelection=getSharedPreferences("agent",MODE_PRIVATE)
+                .getString("selected_building","townhall");
+        String resolvedSelection=BuildingCatalog.canonical(savedSelection);
+        if(resolvedSelection!=null && !resolvedSelection.equals(selectedBuildingId)) {
+            selectedBuildingId=resolvedSelection;
+            lastPreviewId=null;  // The in-game overlay can change the selected building.
+        }
         boolean connected = AgentAccessibilityService.instance() != null;
         String status = getSharedPreferences("agent", MODE_PRIVATE)
                 .getString("status", "Готово к настройке");
