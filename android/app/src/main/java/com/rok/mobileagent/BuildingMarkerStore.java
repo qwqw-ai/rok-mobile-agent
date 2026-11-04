@@ -29,6 +29,11 @@ public final class BuildingMarkerStore {
         if(BuildingCatalog.get(id)==null) throw new IllegalArgumentException("Unknown building");
         return new File(new File(ctx.getFilesDir(),"templates"),"marker_"+id+".png");
     }
+    /** Permanent context snapshot for independent visual recognition; never overwritten by latest.png. */
+    public static File sceneFile(Context ctx,String id) {
+        if(BuildingCatalog.get(id)==null) throw new IllegalArgumentException("Unknown building");
+        return new File(new File(ctx.getFilesDir(),"templates"),"scene_"+id+".png");
+    }
     public static void save(Context ctx,String id,int px,int py,int width,int height,long screenshotMtime) {
         if(BuildingCatalog.get(id)==null || width<1 || height<1
                 || px<0 || px>=width || py<0 || py>=height)
@@ -64,7 +69,8 @@ public final class BuildingMarkerStore {
     public static boolean delete(Context ctx,String id) {
         if(BuildingCatalog.get(id)==null)return false;
         File image=imageFile(ctx,id);
-        boolean ok=!image.exists()||image.delete();
+        File scene=sceneFile(ctx,id);
+        boolean ok=(!image.exists()||image.delete()) && (!scene.exists()||scene.delete());
         if(ok)prefs(ctx).edit().remove(PREFIX+id).apply();
         return ok;
     }

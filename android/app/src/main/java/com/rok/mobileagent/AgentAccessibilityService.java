@@ -28,6 +28,8 @@ import java.util.HashMap;
 import com.rok.mobileagent.vision.BuildingTitleEvidence;
 import com.rok.mobileagent.vision.BuildingTitleGeometry;
 import com.rok.mobileagent.vision.ScreenDecisionEngine;
+import com.rok.mobileagent.vision.BuildingVisionEngine;
+import com.rok.mobileagent.vision.SceneLighting;
 import com.rok.mobileagent.decision.TaskPlanner;
 import com.rok.mobileagent.diagnostics.EventJournal;
 
@@ -46,6 +48,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private FloatingPanel floatingPanel;
     private GameMarkerOverlay gameMarkers;
     private final MarkerTrackingGate markerGate=new MarkerTrackingGate();
+    private final BuildingVisionEngine buildingVision=new BuildingVisionEngine();
+    private Bitmap cameraBeforeSwipe;
     private boolean trackingEnabled, markerScanning, markerEditorBusy, editorPanelHidden;
     private boolean cameraSearchBusy;
     private long cameraSearchSession;
@@ -94,6 +98,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     @Override public void onInterrupt() { stopNow("Прервано системой"); }
     @Override public void onDestroy() {
         disableMarkerTracking();
+        buildingVision.reset();
         if (gameMarkers != null) {gameMarkers.remove();gameMarkers=null;}
         if (floatingPanel != null) { floatingPanel.remove(); floatingPanel = null; }
         stopNow("Сервис отключён");
@@ -152,6 +157,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
             status("Сначала останови текущую задачу");return;
         }
         final long ticket=++cameraSearchSession;
+        if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         status("Поиск "+BuildingCatalog.get(canonical).label+": открой город");
         handler.postDelayed(()->{
             if(ticket!=cameraSearchSession)return;
@@ -173,6 +179,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private void finishCameraSearch(long ticket,String message) {
         if(ticket!=cameraSearchSession)return;
         cameraSearchBusy=false;
+        if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         status(message);
     }
 
@@ -182,60 +189,91 @@ public final class AgentAccessibilityService extends AccessibilityService {
         BuildingMarkerStore.Marker saved=BuildingMarkerStore.get(this,id);
         if(saved==null){finishCameraSearch(ticket,"Образец здания удалён");return;}
         grabScreen(bitmap->{
+            final Bitmap before=cameraBeforeSwipe;
+            cameraBeforeSwipe=null;
             new Thread(()->{
-                MarkerTrackingGate.Candidate result=null;
+                MarkerTrackingGate.Candidate found=null;
+                BuildingVisionEngine.Motion movement=null;
+                Bitmap snapshot=null;
                 try {
-                    Bitmap reference=BitmapFactory.decodeFile(
-                            BuildingMarkerStore.imageFile(this,id).getAbsolutePath());
-                    if(reference!=null) {
+                    BuildingVisionEngine.Frame frame=buildingVision.prepare(bitmap);
+                    if(frame!=null) {
                         try {
-                            if(markerHasTexture(reference))
-                                result=recognizeMarker(bitmap,saved,reference);
-                        } finally {reference.recycle();}
+                            BuildingVisionEngine.Observation hit=buildingVision.locate(
+                                frame,saved,BuildingMarkerStore.sceneFile(this,id),
+                                BuildingMarkerStore.imageFile(this,id));
+                            if(hit!=null)found=new MarkerTrackingGate.Candidate(
+                                id,hit.x,hit.y,hit.confidence);
+                        } finally {frame.close();}
                     }
-                } catch(RuntimeException e) {
-                    Log.w("RoKAgent","Camera search failed",e);
-                } finally {bitmap.recycle();}
-                final MarkerTrackingGate.Candidate found=result;
+                    if(before!=null)movement=buildingVision.estimateMotion(before,bitmap);
+                    int w=Math.min(640,bitmap.getWidth());
+                    int h=Math.max(1,Math.round(bitmap.getHeight()*w/(float)bitmap.getWidth()));
+                    snapshot=(w==bitmap.getWidth()&&h==bitmap.getHeight())
+                        ?bitmap.copy(Bitmap.Config.ARGB_8888,false)
+                        :Bitmap.createScaledBitmap(bitmap,w,h,true);
+                } catch(RuntimeException error) {
+                    Log.w("RoKVision","Camera search failed",error);
+                } finally {
+                    if(before!=null)before.recycle();
+                    bitmap.recycle();
+                }
+                final MarkerTrackingGate.Candidate candidate=found;
+                final BuildingVisionEngine.Motion motion=movement;
+                final Bitmap retained=snapshot;
                 handler.post(()->{
-                    if(!searchActive(ticket))return;
-                    if(found!=null && found.score>=.953f) {
-                        if(first!=null && Math.abs(found.x-first.x)<=.035f
-                                && Math.abs(found.y-first.y)<=.05f) {
-                            String label=BuildingCatalog.get(id).label;
-                            finishCameraSearch(ticket,"Найдено: "+label
-                                    +" (сходство "+String.format(java.util.Locale.US,
-                                                "%.3f",found.score)+"). "
-                                    +"Здание видно на экране.");
+                    if(!searchActive(ticket)) {
+                        if(retained!=null)retained.recycle();
+                        return;
+                    }
+                    if(before!=null && (motion==null||!motion.verified||
+                            motion.pixelDistance<12f)) {
+                        if(retained!=null)retained.recycle();
+                        finishCameraSearch(ticket,motion!=null&&motion.verified
+                            ?"Камера не сдвинулась: поиск остановлен"
+                            :"Движение камеры не подтверждено по кадрам");
+                        return;
+                    }
+                    if(candidate!=null) {
+                        if(first!=null&&Math.abs(candidate.x-first.x)<=.035f
+                                &&Math.abs(candidate.y-first.y)<=.05f) {
+                            if(retained!=null)retained.recycle();
+                            BuildingCatalog.Entry entry=BuildingCatalog.get(id);
+                            finishCameraSearch(ticket,"Найдено: "+entry.label+
+                                " (геометрия "+String.format(java.util.Locale.US,
+                                    "%.3f",candidate.score)+")");
                             if(gameMarkers!=null) {
-                                BuildingCatalog.Entry entry=BuildingCatalog.get(id);
                                 java.util.ArrayList<GameMarkerOverlay.Pin> pins=
-                                        new java.util.ArrayList<>();
-                                pins.add(new GameMarkerOverlay.Pin(id,entry.icon,found.x,found.y));
+                                    new java.util.ArrayList<>();
+                                pins.add(new GameMarkerOverlay.Pin(id,entry.icon,
+                                        candidate.x,candidate.y));
                                 gameMarkers.setPins(pins);
                             }
                             return;
                         }
                         if(first==null) {
-                            status("Вероятно, здание найдено. Проверяю второй кадр…");
-                            handler.postDelayed(()->cameraSearchFrame(id,ticket,shifts,found),
-                                    1300);
+                            if(retained!=null)retained.recycle();
+                            status("Геометрия совпала. Проверяю вторым кадром…");
+                            handler.postDelayed(()->cameraSearchFrame(
+                                id,ticket,shifts,candidate),1100);
                             return;
                         }
                     }
                     if(shifts>=4) {
-                        finishCameraSearch(ticket,"Здание не подтверждено после "
-                                +shifts+" смещений. Позиция камеры могла измениться.");
+                        if(retained!=null)retained.recycle();
+                        finishCameraSearch(ticket,"Здание не найдено после "
+                            +shifts+" проверенных сдвигов");
                         return;
                     }
-                    status("Проверка "+(shifts+1)+"/4: "
-                            +(found==null?"совпадений нет":
-                                "сходство "+String.format(java.util.Locale.US,"%.3f",
-                                        found.score))
-                            +". Сдвигаю камеру…");
+                    if(retained==null) {
+                        finishCameraSearch(ticket,"Невозможно сохранить кадр проверки");
+                        return;
+                    }
+                    cameraBeforeSwipe=retained;
+                    status("Поиск "+(shifts+1)+"/4: смещаю и проверяю камеру");
                     swipeCameraAndContinue(id,ticket,shifts);
                 });
-            },"RoK-city-search").start();
+            },"RoK-vision-camera-search").start();
         },error->{
             if(searchActive(ticket))finishCameraSearch(ticket,
                     "Не удалось получить кадр: "+error);
@@ -329,7 +367,14 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 if(!crop.compress(Bitmap.CompressFormat.PNG,100,output))
                     throw new java.io.IOException("Не удалось сохранить изображение");
             }
-            // Store the exact frozen frame too for the existing offline editor.
+            // Keep per-building scenery, even after latest.png changes.
+            try(FileOutputStream output=new FileOutputStream(
+                    BuildingMarkerStore.sceneFile(this,id))) {
+                if(!source.compress(Bitmap.CompressFormat.PNG,100,output))
+                    throw new java.io.IOException("Не удалось сохранить карту сцены");
+            }
+            buildingVision.reset();
+            // Retain compatibility with the existing offline editor.
             try(FileOutputStream output=new FileOutputStream(screenshotFile())){
                 source.compress(Bitmap.CompressFormat.PNG,100,output);
             }
@@ -376,13 +421,12 @@ public final class AgentAccessibilityService extends AccessibilityService {
         if(gameMarkers!=null)gameMarkers.removePins();
     }
 
-    /** Read-only periodic recognition: never sends taps to the game. */
+    /** Read-only geometric building recognition. Never taps or moves the game. */
     public void scanMarkersNow() {
-        if(!trackingEnabled || markerScanning || markerEditorBusy || cameraSearchBusy || running)return;
+        if(!trackingEnabled||markerScanning||markerEditorBusy||cameraSearchBusy||running)return;
         if(!onGame()) {
             if(gameMarkers!=null)gameMarkers.removePins();
-            markerGate.reset();
-            return;
+            markerGate.reset();return;
         }
         List<BuildingMarkerStore.Marker> refs=BuildingMarkerStore.all(this);
         if(refs.isEmpty()) {
@@ -393,109 +437,62 @@ public final class AgentAccessibilityService extends AccessibilityService {
         final long session=markerSession;
         markerScanning=true;
         if(gameMarkers!=null)gameMarkers.removePins();
-        grabScreen(bitmap -> {
-            new Thread(() -> {
+        grabScreen(bitmap->{
+            new Thread(()->{
                 List<MarkerTrackingGate.Candidate> candidates=new ArrayList<>();
                 StringBuilder diagnostic=new StringBuilder();
+                SceneLighting.Phase phase=SceneLighting.Phase.UNKNOWN;
                 try {
-                    for(BuildingMarkerStore.Marker ref:refs) {
-                        if(session!=markerSession)break;
-                        if(ref.screenWidth!=bitmap.getWidth()
-                                || ref.screenHeight!=bitmap.getHeight())continue;
-                        File saved=BuildingMarkerStore.imageFile(this,ref.id);
-                        Bitmap template=BitmapFactory.decodeFile(saved.getAbsolutePath());
-                        if(template==null)continue;
+                    int[] pixels=new int[bitmap.getWidth()*bitmap.getHeight()];
+                    bitmap.getPixels(pixels,0,bitmap.getWidth(),0,0,
+                        bitmap.getWidth(),bitmap.getHeight());
+                    phase=SceneLighting.classify(pixels,bitmap.getWidth(),bitmap.getHeight());
+                    BuildingVisionEngine.Frame frame=buildingVision.prepare(bitmap);
+                    if(frame!=null) {
                         try {
-                            if(!markerHasTexture(template))continue;
-                            MarkerTrackingGate.Candidate found=recognizeMarker(
-                                    bitmap,ref,template);
-                            if(diagnostic.length()>0) diagnostic.append("; ");
-                            BuildingCatalog.Entry named=BuildingCatalog.get(ref.id);
-                            diagnostic.append(named!=null?named.label:ref.id);
-                            diagnostic.append(" ");
-                            diagnostic.append(found==null?"—":String.format(
-                                    java.util.Locale.US,"%.3f",found.score));
-                            if(found!=null && found.score>=.953f)candidates.add(found);
-                        } finally {template.recycle();}
-                    }
-                } catch(Exception e) {
-                    Log.w("RoKAgent","Marker search failed",e);
+                            for(BuildingMarkerStore.Marker ref:refs) {
+                                if(session!=markerSession)break;
+                                BuildingVisionEngine.Observation hit=buildingVision.locate(
+                                    frame,ref,BuildingMarkerStore.sceneFile(this,ref.id),
+                                    BuildingMarkerStore.imageFile(this,ref.id));
+                                if(diagnostic.length()>0)diagnostic.append("; ");
+                                BuildingCatalog.Entry entry=BuildingCatalog.get(ref.id);
+                                diagnostic.append(entry!=null?entry.label:ref.id);
+                                diagnostic.append(" ");
+                                diagnostic.append(hit==null?"—":String.format(
+                                    java.util.Locale.US,"%s %.3f (%d)",
+                                    hit.scene?"сцена":"объект",hit.confidence,hit.inliers));
+                                if(hit!=null)candidates.add(
+                                    new MarkerTrackingGate.Candidate(ref.id,
+                                            hit.x,hit.y,hit.confidence));
+                            }
+                        } finally {frame.close();}
+                    } else diagnostic.append("OpenCV недоступен");
+                } catch(Exception error) {
+                    Log.w("RoKVision","Building scan failed",error);
                 } finally {bitmap.recycle();}
-                handler.post(() -> {
+                final SceneLighting.Phase light=phase;
+                handler.post(()->{
                     markerScanning=false;
-                    if(!trackingEnabled || session!=markerSession
-                            || !onGame() || gameMarkers==null)return;
+                    if(!trackingEnabled||session!=markerSession||!onGame()
+                            ||gameMarkers==null)return;
                     List<MarkerTrackingGate.Candidate> verified=markerGate.accept(candidates);
-                    List<GameMarkerOverlay.Pin> display=new ArrayList<>();
-                    for(MarkerTrackingGate.Candidate found:verified) {
-                        BuildingCatalog.Entry entry=BuildingCatalog.get(found.id);
-                        if(entry!=null) display.add(new GameMarkerOverlay.Pin(
-                                entry.id,entry.icon,found.x,found.y));
+                    List<GameMarkerOverlay.Pin> pins=new ArrayList<>();
+                    for(MarkerTrackingGate.Candidate hit:verified) {
+                        BuildingCatalog.Entry entry=BuildingCatalog.get(hit.id);
+                        if(entry!=null)pins.add(new GameMarkerOverlay.Pin(
+                                    entry.id,entry.icon,hit.x,hit.y));
                     }
-                    gameMarkers.setPins(display);
-                    status("Найдено зданий: "+display.size()+" / "+refs.size()
-                            +"; оценки: "+diagnostic);
+                    gameMarkers.setPins(pins);
+                    status("Найдено зданий: "+pins.size()+" / "+refs.size()
+                            +"; освещение: "+light+"; геометрия: "+diagnostic);
                 });
-            },"RoK-marker-search").start();
-        },error -> {
-            markerScanning=false;
-            markerGate.reset();
+            },"RoK-vision-markers").start();
+        },error->{
+            markerScanning=false;markerGate.reset();
             if(gameMarkers!=null)gameMarkers.removePins();
             status("Не удалось проверить метки: "+error);
         });
-    }
-
-    private static boolean markerHasTexture(Bitmap bitmap) {
-        int width=bitmap.getWidth(),height=bitmap.getHeight();
-        if(width<40||height<40)return false;
-        double sum=0,sum2=0;
-        int n=0;
-        for(int y=height/12;y<height*11/12;y+=Math.max(1,height/11)) {
-            for(int x=width/12;x<width*11/12;x+=Math.max(1,width/11)) {
-                int p=bitmap.getPixel(x,y);
-                double l=(((p>>16)&255)*77+((p>>8)&255)*150+(p&255)*29)/256d;
-                sum+=l;sum2+=l*l;n++;
-            }
-        }
-        return n>10 && sum2/n-(sum/n)*(sum/n)>=280d;
-    }
-
-    private MarkerTrackingGate.Candidate recognizeMarker(Bitmap image,
-              BuildingMarkerStore.Marker marker,Bitmap original) {
-        int originalX=MarkerGeometry.denormalized(marker.x,marker.screenWidth);
-        int originalY=MarkerGeometry.denormalized(marker.y,marker.screenHeight);
-        MarkerGeometry.Box box=MarkerGeometry.anchorCrop(marker.screenWidth,
-                marker.screenHeight,originalX,originalY);
-        if(box==null)return null;
-        float best=-1f;
-        float cx=0,cy=0;
-        // A small scale sweep tolerates modest zoom adjustments; more dramatic
-        // changes and rotated objects require re-training.
-        for(float scale:new float[]{1.0f,.92f,1.08f}) {
-            Bitmap tpl=original;
-            try {
-                if(scale!=1f) {
-                    int w=Math.max(30,Math.round(original.getWidth()*scale));
-                    int h=Math.max(30,Math.round(original.getHeight()*scale));
-                    if(w>image.getWidth()||h>image.getHeight())continue;
-                    tpl=Bitmap.createScaledBitmap(original,w,h,true);
-                }
-                ScreenMatcher.Result match=ScreenMatcher.locate(image,tpl,false);
-                if(match!=null && match.score>best) {
-                    best=match.score;
-                    cx=match.x+(originalX-(box.left+box.width/2f))*scale;
-                    cy=match.y+(originalY-(box.top+box.height/2f))*scale;
-                }
-                if(best>=.985f)break;
-            } finally {
-                if(tpl!=original)tpl.recycle();
-            }
-        }
-        if(!Float.isFinite(best)||best<.85f
-                ||cx<0||cy<0||cx>=image.getWidth()||cy>=image.getHeight())return null;
-        return new MarkerTrackingGate.Candidate(marker.id,
-                MarkerGeometry.normalized(Math.round(cx),image.getWidth()),
-                MarkerGeometry.normalized(Math.round(cy),image.getHeight()),best);
     }
 
     public void captureAfterLaunch() {
@@ -827,6 +824,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     public void stopNow(String message) {
         cameraSearchSession++;
         cameraSearchBusy=false;
+        if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         if(markerEditorBusy)finishMarkerEditor("Разметка остановлена");
         if(trackingEnabled)disableMarkerTracking();
         token++;

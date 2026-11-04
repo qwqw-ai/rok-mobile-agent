@@ -3,6 +3,10 @@ on:
   push:
     branches:
       - main
+      - 'feature/vision-0.3.0-rewrite'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
