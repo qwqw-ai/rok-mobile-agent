@@ -298,7 +298,7 @@ public final class BuildingVisionEngine {
         int width=Math.max(1,(int)Math.round(bitmap.getWidth()*s));
         int height=Math.max(1,(int)Math.round(bitmap.getHeight()*s));
         Bitmap reduced=s==1.?bitmap:Bitmap.createScaledBitmap(bitmap,width,height,true);
-        Mat rgba=new Mat(),gray=new Mat(),mask=null;
+        Mat rgba=new Mat(),gray=new Mat(),mask=null,emptyMask=new Mat();
         MatOfKeyPoint pts=new MatOfKeyPoint();
         Mat desc=new Mat();
         AKAZE detector=null;
@@ -311,12 +311,13 @@ public final class BuildingVisionEngine {
                     new Point(width*.97,height*.88),new Scalar(255),-1);
             }
             detector=AKAZE.create();
-            detector.detectAndCompute(gray,mask==null?new Mat():mask,pts,desc);
+            detector.detectAndCompute(gray,mask==null?emptyMask:mask,pts,desc);
             return new Frame(gray,pts,desc,s,bitmap.getWidth(),bitmap.getHeight());
         } catch(RuntimeException failure) {
             gray.release();pts.release();desc.release();throw failure;
         } finally {
             rgba.release();
+            emptyMask.release();
             if(mask!=null)mask.release();
             if(reduced!=bitmap)reduced.recycle();
         }
