@@ -46,7 +46,7 @@ public final class FloatingPanel {
                     || scanStatus.startsWith("Поиск")
                     || scanStatus.startsWith("Найдено:");
             if (stateText != null) stateText.setText(markerStatus
-                    ? scanStatus : stale?"Анализ ещё не обновлён":shortState(current));
+                    ? scanStatus : shortState(current));
             if (adviceText != null) adviceText.setText(
                     advice);
             if(markersButton!=null)markersButton.setText(
