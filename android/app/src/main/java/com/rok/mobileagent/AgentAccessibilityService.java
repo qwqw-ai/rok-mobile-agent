@@ -31,6 +31,7 @@ import com.rok.mobileagent.vision.ScreenDecisionEngine;
 import com.rok.mobileagent.vision.BuildingVisionEngine;
 import com.rok.mobileagent.vision.SceneLighting;
 import com.rok.mobileagent.decision.TaskPlanner;
+import com.rok.mobileagent.decision.TargetLockGate;
 import com.rok.mobileagent.diagnostics.EventJournal;
 
 /** Operates only on the official Android Rise of Kingdoms package.
@@ -52,13 +53,16 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private Bitmap cameraBeforeSwipe;
     private boolean trackingEnabled, markerScanning, markerEditorBusy, editorPanelHidden;
     private boolean cameraSearchBusy;
+    private boolean resumeMarkerTrackingAfterSearch;
+    private boolean guidedOpenBusy, resumeMarkerTrackingAfterOpen;
+    private long guidedOpenSession;
     private long cameraSearchSession;
     private long markerSession=0;
     private static final long MARKER_REFRESH_MS=7000L;
     private final Runnable markerRefresh=new Runnable() {
         @Override public void run() {
             if(!trackingEnabled)return;
-            if(!markerScanning && !markerEditorBusy && !cameraSearchBusy)scanMarkersNow();
+            if(!markerScanning && !markerEditorBusy && !cameraSearchBusy && !guidedOpenBusy)scanMarkersNow();
             handler.postDelayed(this,MARKER_REFRESH_MS);
         }
     };
@@ -150,10 +154,158 @@ public final class AgentAccessibilityService extends AccessibilityService {
      * Explicitly authorized, bounded pan exploration of the visible city.
      * This is not a navigation guarantee: it never taps an object or purchases.
      */
+
+    /**
+     * v0.4 alpha: one explicit, reversible, user-requested tap on the City Hall.
+     * Never taps a toolbar, never chooses a paid upgrade, and never claims menu
+     * identity without independently trained heading evidence.
+     */
+    public void openTownHallAfterLaunch() {
+        if(running || cameraSearchBusy || markerEditorBusy || guidedOpenBusy || markerScanning) {
+            status("Останови текущую задачу перед открытием ратуши");return;
+        }
+        final long ticket=++guidedOpenSession;
+        status("Через 5 секунд проверю ратушу. СТОП отменяет касание");
+        handler.postDelayed(()->{
+            if(ticket!=guidedOpenSession)return;
+            if(!onGame()) {status("Открытие отменено: игра не на экране");return;}
+            if(BuildingMarkerStore.get(this,"townhall")==null ||
+                    !BuildingMarkerStore.sceneFile(this,"townhall").isFile()) {
+                status("Для безопасного открытия нужно заново разметить ратушу в игре");
+                return;
+            }
+            resumeMarkerTrackingAfterOpen=trackingEnabled;
+            if(trackingEnabled)disableMarkerTracking();
+            guidedOpenBusy=true;
+            guidedOpenFrame(ticket,null);
+        },5000);
+    }
+
+    private boolean guidedOpenActive(long ticket) {
+        return guidedOpenBusy && ticket==guidedOpenSession && onGame() &&
+                !running && !markerEditorBusy && !cameraSearchBusy;
+    }
+
+    private void finishGuidedOpen(long ticket,String message) {
+        if(ticket!=guidedOpenSession)return;
+        guidedOpenBusy=false;
+        boolean restore=resumeMarkerTrackingAfterOpen;
+        resumeMarkerTrackingAfterOpen=false;
+        if(restore && onGame() && !trackingEnabled)toggleMarkerTracking();
+        status(message);
+    }
+
+    private void guidedOpenFrame(long ticket,TargetLockGate.Reading previous) {
+        if(!guidedOpenActive(ticket))return;
+        grabScreen(bitmap->{
+            if(!guidedOpenActive(ticket)){bitmap.recycle();return;}
+            final int imageWidth=bitmap.getWidth(),imageHeight=bitmap.getHeight();
+            final long capturedAt=android.os.SystemClock.elapsedRealtime();
+            new Thread(()->{
+                TargetLockGate.Reading current=null;
+                try {
+                    BuildingMarkerStore.Marker marker=BuildingMarkerStore.get(this,"townhall");
+                    if(marker!=null) {
+                        BuildingVisionEngine.Frame live=buildingVision.prepare(bitmap);
+                        if(live!=null)try {
+                            BuildingVisionEngine.Observation observation=buildingVision.locate(
+                                    live,marker,BuildingMarkerStore.sceneFile(this,"townhall"),
+                                    BuildingMarkerStore.imageFile(this,"townhall"));
+                            if(observation!=null)current=new TargetLockGate.Reading(
+                                observation.x,observation.y,observation.confidence,
+                                observation.inliers,observation.scene,capturedAt);
+                        } finally {live.close();}
+                    }
+                } catch(Exception error) {
+                    Log.w("RoKAgent","Guided hall search failed",error);
+                } finally {bitmap.recycle();}
+                final TargetLockGate.Reading found=current;
+                handler.post(()->{
+                    if(!guidedOpenActive(ticket))return;
+                    if(found==null) {
+                        finishGuidedOpen(ticket,"Ратуша не подтверждена — касаний не было");
+                        return;
+                    }
+                    if(previous==null) {
+                        status("Ратуша обнаружена. Проверяю независимым кадром");
+                        handler.postDelayed(()->guidedOpenFrame(ticket,found),850);
+                        return;
+                    }
+                    TargetLockGate.Decision decision=TargetLockGate.mayTap(
+                            previous,found,onGame());
+                    if(!decision.allowed) {
+                        finishGuidedOpen(ticket,"Касание отменено: "+decision.reason);
+                        return;
+                    }
+                    int x=Math.round(found.x*imageWidth),y=Math.round(found.y*imageHeight);
+                    // A click is allowed only on the same display geometry as the capture.
+                    if(Math.abs(imageWidth-getResources().getDisplayMetrics().widthPixels)>4 ||
+                            Math.abs(imageHeight-getResources().getDisplayMetrics().heightPixels)>4) {
+                        finishGuidedOpen(ticket,"Геометрия экрана изменилась — касание отменено");
+                        return;
+                    }
+                    Path path=new Path();path.moveTo(x,y);
+                    GestureDescription tap=new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(path,0,90))
+                            .build();
+                    boolean dispatched=dispatchGesture(tap,new GestureResultCallback(){
+                        @Override public void onCompleted(GestureDescription description) {
+                            if(!guidedOpenActive(ticket))return;
+                            status("Касание ратуши отправлено. Проверяю меню…");
+                            handler.postDelayed(()->guidedVerifyMenu(ticket),1600);
+                        }
+                        @Override public void onCancelled(GestureDescription description) {
+                            if(guidedOpenActive(ticket))
+                                finishGuidedOpen(ticket,"Android отменил касание ратуши");
+                        }
+                    },handler);
+                    if(!dispatched)
+                        finishGuidedOpen(ticket,"Android не разрешил касание");
+                });
+            },"RoK-guided-townhall").start();
+        },error->{
+            if(guidedOpenActive(ticket))
+                finishGuidedOpen(ticket,"Снимок не получен: "+error);
+        });
+    }
+
+    private void guidedVerifyMenu(long ticket) {
+        if(!guidedOpenActive(ticket))return;
+        grabScreen(bitmap->{
+            new Thread(()->{
+                String result;
+                try {
+                    BuildingMatch named=findByTrainedTitles(bitmap);
+                    if(named!=null && named.titleConfirmed &&
+                            "townhall".equals(BuildingCatalog.canonical(named.name))) {
+                        result="Ратуша открыта: название меню подтверждено";
+                    } else if(named!=null && named.titleConfirmed) {
+                        result="Открылось другое здание — действие остановлено";
+                    } else {
+                        // Generic game-screen detection is not identity evidence.
+                        // Do not claim success without the independently trained title.
+                        result="Касание выполнено, но заголовок ратуши не подтверждён. " +
+                                "Проверь экран вручную и обучи заголовок для автоматической проверки";
+                    }
+                } catch(Exception error) {
+                    Log.w("RoKAgent","Cannot verify City Hall menu",error);
+                    result="Касание выполнено, но проверка меню завершилась ошибкой";
+                } finally {bitmap.recycle();}
+                final String message=result;
+                handler.post(()->{
+                    if(guidedOpenActive(ticket))finishGuidedOpen(ticket,message);
+                });
+            },"RoK-guided-townhall-verify").start();
+        },error->{
+            if(guidedOpenActive(ticket))
+                finishGuidedOpen(ticket,"Касание выполнено, но снимок меню не получен");
+        });
+    }
+
     public void findBuildingWithCameraAfterLaunch(String id) {
         String canonical=BuildingCatalog.canonical(id);
         if(canonical==null) {status("Неизвестное здание");return;}
-        if(running || cameraSearchBusy || markerEditorBusy) {
+        if(running || cameraSearchBusy || markerEditorBusy || guidedOpenBusy) {
             status("Сначала останови текущую задачу");return;
         }
         final long ticket=++cameraSearchSession;
@@ -165,6 +317,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
             if(BuildingMarkerStore.get(this,canonical)==null) {
                 status("Для выбранного здания нет метки. Сначала добавь её.");return;
             }
+            resumeMarkerTrackingAfterSearch=trackingEnabled;
             if(trackingEnabled)disableMarkerTracking();
             cameraSearchBusy=true;
             status("Поиск: проверяю город перед перемещением");
@@ -180,6 +333,9 @@ public final class AgentAccessibilityService extends AccessibilityService {
         if(ticket!=cameraSearchSession)return;
         cameraSearchBusy=false;
         if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
+        boolean restore=resumeMarkerTrackingAfterSearch || message.startsWith("Найдено:");
+        resumeMarkerTrackingAfterSearch=false;
+        if(restore && onGame() && !trackingEnabled)toggleMarkerTracking();
         status(message);
     }
 
@@ -207,7 +363,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                         } finally {frame.close();}
                     }
                     if(before!=null)movement=buildingVision.estimateMotion(before,bitmap);
-                    int w=Math.min(640,bitmap.getWidth());
+                    int w=Math.min(960,bitmap.getWidth());
                     int h=Math.max(1,Math.round(bitmap.getHeight()*w/(float)bitmap.getWidth()));
                     snapshot=(w==bitmap.getWidth()&&h==bitmap.getHeight())
                         ?bitmap.copy(Bitmap.Config.ARGB_8888,false)
@@ -401,6 +557,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     }
 
     public void toggleMarkerTracking() {
+        if(guidedOpenBusy){status("Дождись завершения проверки ратуши или нажми СТОП");return;}
         if(trackingEnabled){disableMarkerTracking();status("Отображение найденных зданий выключено");}
         else {
             if(!onGame()){status("Сначала открой Rise of Kingdoms");return;}
@@ -423,7 +580,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
 
     /** Read-only geometric building recognition. Never taps or moves the game. */
     public void scanMarkersNow() {
-        if(!trackingEnabled||markerScanning||markerEditorBusy||cameraSearchBusy||running)return;
+        if(!trackingEnabled||markerScanning||markerEditorBusy||cameraSearchBusy||guidedOpenBusy||running)return;
         if(!onGame()) {
             if(gameMarkers!=null)gameMarkers.removePins();
             markerGate.reset();return;
@@ -824,6 +981,10 @@ public final class AgentAccessibilityService extends AccessibilityService {
     public void stopNow(String message) {
         cameraSearchSession++;
         cameraSearchBusy=false;
+        resumeMarkerTrackingAfterSearch=false;
+        guidedOpenSession++;
+        guidedOpenBusy=false;
+        resumeMarkerTrackingAfterOpen=false;
         if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}
         if(markerEditorBusy)finishMarkerEditor("Разметка остановлена");
         if(trackingEnabled)disableMarkerTracking();
