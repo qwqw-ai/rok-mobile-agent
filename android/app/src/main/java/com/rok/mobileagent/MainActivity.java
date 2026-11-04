@@ -172,6 +172,8 @@ public final class MainActivity extends Activity {
         buildings.addView(previewRow);
         buildings.addView(space(9));
 
+        buildings.addView(text("Чтобы обучить другой ракурс или масштаб, повторно добавь уже размеченное здание. Приложение сохранит до четырёх опорных изображений.",
+                12,Color.rgb(80,96,113)));
         buildings.addView(button("＋ Добавить здание прямо в игре",()->{
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null){toast("Включи специальные возможности");return;}
@@ -467,6 +469,8 @@ public final class MainActivity extends Activity {
                 if(!sample.compress(Bitmap.CompressFormat.PNG,100,out))
                     throw new java.io.IOException("Невозможно записать PNG");
             }
+            // Preserve the previous reference for a different camera/lighting view.
+            SceneVariantStore.archiveBeforeReplace(this,entry.id);
             // A complete scene is needed to distinguish same-looking buildings by
             // their neighbors; the existing small crop remains backward-compatible.
             try(FileOutputStream out=new FileOutputStream(
