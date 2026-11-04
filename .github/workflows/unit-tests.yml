@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - 'feature/vision-0.3.0-rewrite'
+      - 'feature/agent-0.4.0-foundation'
   pull_request:
     branches:
       - main
