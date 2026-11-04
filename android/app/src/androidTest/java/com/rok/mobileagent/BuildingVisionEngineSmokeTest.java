@@ -126,4 +126,63 @@ public final class BuildingVisionEngineSmokeTest {
             BuildingMarkerStore.delete(context,id);
         }
     }
+
+    /**
+     * Regression: preserve another view of the same object, then recover its
+     * anchor after a real-size camera zoom and a change in scene brightness.
+     */
+    @Test public void followsTownhallAcrossSavedViewsAndZoom() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Bitmap bright=scene();
+        Bitmap darker=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+        Canvas darkCanvas=new Canvas(darker);
+        darkCanvas.drawBitmap(bright,0,0,new Paint(Paint.FILTER_BITMAP_FLAG));
+        darkCanvas.drawColor(Color.argb(68,5,10,48));
+
+        final float scale=.64f,dx=170f,dy=72f;
+        Bitmap zoomed=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);
+        Canvas output=new Canvas(zoomed);
+        output.drawColor(Color.rgb(25,36,43));
+        Paint filtered=new Paint(Paint.FILTER_BITMAP_FLAG);
+        output.save();
+        output.translate(dx,dy);
+        output.scale(scale,scale);
+        output.drawBitmap(darker,0,0,filtered);
+        output.restore();
+
+        File current=BuildingMarkerStore.sceneFile(context,"townhall");
+        File crop=BuildingMarkerStore.imageFile(context,"townhall");
+        MarkerGeometry.Box roi=MarkerGeometry.anchorCrop(W,H,ORIGINAL_X,ORIGINAL_Y);
+        Bitmap sample=Bitmap.createBitmap(bright,roi.left,roi.top,roi.width,roi.height);
+        BuildingVisionEngine detector=new BuildingVisionEngine();
+        try {
+            write(bright,current);write(sample,crop);
+            BuildingMarkerStore.save(context,"townhall",ORIGINAL_X,ORIGINAL_Y,
+                    W,H,current.lastModified());
+            SceneVariantStore.archiveBeforeReplace(context,"townhall");
+            write(darker,current);
+            BuildingMarkerStore.save(context,"townhall",ORIGINAL_X,ORIGINAL_Y,
+                    W,H,current.lastModified());
+            Assert.assertEquals("Old and new viewpoints retained",2,
+                    SceneVariantStore.views(context,"townhall").size());
+            BuildingVisionEngine.Frame live=detector.prepare(zoomed);
+            Assert.assertNotNull(live);
+            try {
+                BuildingVisionEngine.Observation hit=detector.locateAcrossViews(live,
+                        BuildingMarkerStore.get(context,"townhall"),
+                        SceneVariantStore.views(context,"townhall"),crop);
+                Assert.assertNotNull("Landmark survives night brightness and zoom",hit);
+                Assert.assertTrue("Do not use a crop-only guess",hit.scene);
+                Assert.assertEquals((ORIGINAL_X*scale+dx)/(W-1),hit.x,.035f);
+                Assert.assertEquals((ORIGINAL_Y*scale+dy)/(H-1),hit.y,.035f);
+            } finally {live.close();}
+            BuildingVisionEngine.Motion motion=detector.estimateMotion(darker,zoomed);
+            Assert.assertTrue("Native motion matching",motion.verified);
+            Assert.assertEquals("Detected camera scale",scale,motion.zoom,.11f);
+        } finally {
+            detector.reset();
+            BuildingMarkerStore.delete(context,"townhall");
+            sample.recycle();bright.recycle();darker.recycle();zoomed.recycle();
+        }
+    }
 }
