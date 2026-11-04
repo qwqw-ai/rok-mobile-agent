@@ -123,6 +123,22 @@ public final class AgentAccessibilityService extends AccessibilityService {
         return new File(new File(getFilesDir(), "templates"), name + ".png");
     }
 
+    /** Called from the main Activity: user opens the game during countdown. */
+    public void openMarkerEditorAfterLaunch() {
+        if(running || markerEditorBusy){status("Сначала останови текущую задачу");return;}
+        status("Через 5 секунд открою разметку поверх игры");
+        handler.postDelayed(this::openMarkerEditor,5000);
+    }
+
+    public void showMarkersAfterLaunch() {
+        if(running){status("Сначала останови текущую задачу");return;}
+        status("Через 5 секунд включу поиск зданий в игре");
+        handler.postDelayed(() -> {
+            if(trackingEnabled)scanMarkersNow();
+            else toggleMarkerTracking();
+        },5000);
+    }
+
     public boolean isMarkerTrackingEnabled() {return trackingEnabled;}
 
     /** One action from the floating panel: freeze a live game frame for marking. */
