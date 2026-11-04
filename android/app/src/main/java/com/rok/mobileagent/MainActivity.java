@@ -27,6 +27,7 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import com.rok.mobileagent.vision.BuildingVisionEngine;
 
 /** Simple on-device workflow: enable access, grab screen, select a template, run bounded sequence. */
 public final class MainActivity extends Activity {
@@ -454,6 +455,13 @@ public final class MainActivity extends Activity {
                 if(!sample.compress(Bitmap.CompressFormat.PNG,100,out))
                     throw new java.io.IOException("Невозможно записать PNG");
             }
+            // A complete scene is needed to distinguish same-looking buildings by
+            // their neighbors; the existing small crop remains backward-compatible.
+            try(FileOutputStream out=new FileOutputStream(
+                    BuildingMarkerStore.sceneFile(this,entry.id))) {
+                if(!lastImage.compress(Bitmap.CompressFormat.PNG,100,out))
+                    throw new java.io.IOException("Не удалось сохранить окружение здания");
+            }
             BuildingMarkerStore.save(this,entry.id,x,y,
                     lastImage.getWidth(),lastImage.getHeight(),loadedScreenshotMtime);
             markerVerificationMessage=null;
@@ -512,32 +520,31 @@ public final class MainActivity extends Activity {
         List<BuildingMarkerStore.Marker> saved=BuildingMarkerStore.all(this);
         if(saved.isEmpty()) {toast("Сначала поставь метку хотя бы одного здания");return;}
         markerVerificationMessage=null;
-        markerStatusView.setText("Проверяю изображения меток на снимке…");
+        markerStatusView.setText("Проверяю геометрию зданий на снимке…");
         new Thread(() -> {
             Bitmap frame=BitmapFactory.decodeFile(latest.getAbsolutePath());
             List<MarkerCandidate> candidates=new ArrayList<>();
             if(frame!=null) {
+                BuildingVisionEngine engine=new BuildingVisionEngine();
+                BuildingVisionEngine.Frame analysis=null;
                 try {
-                    for(BuildingMarkerStore.Marker m:saved) {
-                        if(m.screenWidth!=frame.getWidth()||m.screenHeight!=frame.getHeight())
-                            continue; // change in resolution requires fresh training
-                        Bitmap reference=BitmapFactory.decodeFile(
-                                BuildingMarkerStore.imageFile(this,m.id).getAbsolutePath());
-                        if(reference==null)continue;
-                        try {
-                            ScreenMatcher.Result match=ScreenMatcher.locate(frame,reference,false);
-                            if(match==null)continue;
-                            int originalX=MarkerGeometry.denormalized(m.x,m.screenWidth);
-                            int originalY=MarkerGeometry.denormalized(m.y,m.screenHeight);
-                            MarkerGeometry.Box crop=MarkerGeometry.anchorCrop(
-                                    m.screenWidth,m.screenHeight,originalX,originalY);
-                            if(crop==null)continue;
-                            int targetX=match.x+originalX-(crop.left+crop.width/2);
-                            int targetY=match.y+originalY-(crop.top+crop.height/2);
-                            candidates.add(new MarkerCandidate(m,match.score,targetX,targetY));
-                        } finally { reference.recycle(); }
+                    analysis=engine.prepare(frame);
+                    if(analysis!=null)for(BuildingMarkerStore.Marker m:saved) {
+                        BuildingVisionEngine.Observation found=engine.locate(
+                            analysis,m,BuildingMarkerStore.sceneFile(this,m.id),
+                            BuildingMarkerStore.imageFile(this,m.id));
+                        if(found==null)continue;
+                        candidates.add(new MarkerCandidate(m,found.confidence,
+                            MarkerGeometry.denormalized(found.x,frame.getWidth()),
+                            MarkerGeometry.denormalized(found.y,frame.getHeight())));
                     }
-                } finally {frame.recycle();}
+                } catch(Exception error) {
+                    android.util.Log.w("RoKVision","Offline marker check failed",error);
+                } finally {
+                    if(analysis!=null)analysis.close();
+                    engine.reset();
+                    frame.recycle();
+                }
             }
             runOnUiThread(() -> {
                 if(isFinishing()||cropView==null)return;
@@ -555,7 +562,7 @@ public final class MainActivity extends Activity {
                                 && Math.abs(candidate.y-other.y)<=75)
                             rival=Math.max(rival,other.score);
                     }
-                    if(!MarkerGeometry.confident(candidate.score,rival)) {
+                    if(candidate.score<.953f || (rival>=0f && candidate.score-rival<.028f)) {
                         ambiguous++;
                         continue;
                     }
@@ -570,7 +577,7 @@ public final class MainActivity extends Activity {
                     verified++;
                 }
                 markerVerificationScreenshotMtime=sourceMtime;
-                markerVerificationMessage="Найдено по изображению: "+verified
+                markerVerificationMessage="Геометрически подтверждено: "+verified
                         +" из "+saved.size()
                         +(ambiguous>0?" • неуверенных совпадений: "+ambiguous:"")
                         +". Метки не запускают касания.";
