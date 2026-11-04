@@ -191,9 +191,11 @@ public final class FloatingPanel {
                 String id=service.getSharedPreferences("agent", Context.MODE_PRIVATE)
                         .getString("selected_building","townhall");
                 service.findBuildingWithCameraAfterLaunch(id);
-            }, "♜ Открыть ратушу", () -> {
+            }, "♜ Открыть", () -> {
                 collapse();
-                service.openTownHallAfterLaunch();
+                String id=service.getSharedPreferences("agent",Context.MODE_PRIVATE)
+                        .getString("selected_building","townhall");
+                service.openBuildingAfterLaunch(id);
             });
             row(panel, "■ СТОП", () -> {
                 service.stopNow("Остановлено из плавающей панели");

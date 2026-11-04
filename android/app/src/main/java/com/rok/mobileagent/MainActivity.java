@@ -759,7 +759,7 @@ public final class MainActivity extends Activity {
                 lastPreviewBitmap=preview;
                 referenceImage.setImageBitmap(preview);
                 referenceCaption.setText("Сохранённая метка:\n"+item.label
-                        +"\nИзображение меняется при выборе другого здания");
+                        +"\n"+ConfirmedBuildingStore.summary(this,item.id));
                 return;
             }
         }
