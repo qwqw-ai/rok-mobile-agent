@@ -10,8 +10,8 @@ android {
         applicationId 'com.rok.mobileagent'
         minSdk 30
         targetSdk 34
-        versionCode 21
-        versionName '0.4.0-alpha1'
+        versionCode 22
+        versionName '0.4.0-alpha2'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
 
@@ -23,7 +23,34 @@ android {
 
 dependencies {
     // Official OpenCV Android AAR; inference and all images remain on-device.
-    implementation 'org.opencv:opencv:4.11.0'
+    implementation 'org.opencv:opencv:4.11.0'\n    implementation 'cz.adaptech.tesseract4android:tesseract4android:4.9.0'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
+
+// Pin OCR training data to a known upstream commit. Models are included INSIDE
+// the APK: the installed application never needs Internet access.
+def tessdataCommit = '87416418657359cb625c412a48b6e1d6d41c29bd'
+tasks.register('prepareOcrAssets') {
+    def dstDir=file('src/main/assets/tessdata')
+    outputs.files(['rus','eng'].collect { new File(dstDir,it+'.traineddata') })
+    doLast {
+        dstDir.mkdirs()
+        ['rus','eng'].each { lang ->
+            def out=new File(dstDir,lang+'.traineddata')
+            if(out.isFile() && out.length()>1024) return
+            def temp=new File(dstDir,lang+'.partial')
+            def url=new URL('https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/'+tessdataCommit+'/'+lang+'.traineddata')
+            url.openConnection().with { connection ->
+                connection.connectTimeout=20000
+                connection.readTimeout=120000
+                connection.inputStream.withCloseable { input ->
+                    temp.withOutputStream { output -> output << input }
+                }
+            }
+            if(temp.length()<1024 || !temp.renameTo(out))
+                throw new GradleException('Invalid OCR model '+lang)
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn tasks.named('prepareOcrAssets') }
