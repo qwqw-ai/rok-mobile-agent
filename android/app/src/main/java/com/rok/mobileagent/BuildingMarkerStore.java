@@ -71,6 +71,7 @@ public final class BuildingMarkerStore {
         File image=imageFile(ctx,id);
         File scene=sceneFile(ctx,id);
         boolean ok=(!image.exists()||image.delete()) && (!scene.exists()||scene.delete());
+        if(ok)ok=SceneVariantStore.clear(ctx,id);
         if(ok)prefs(ctx).edit().remove(PREFIX+id).apply();
         return ok;
     }
