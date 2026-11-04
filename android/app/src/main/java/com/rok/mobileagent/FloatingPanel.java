@@ -30,6 +30,7 @@ public final class FloatingPanel {
     private ScrollView scroll;
     private TextView stateText;
     private TextView adviceText;
+    private Button markersButton;
     private boolean foreground, suppressed, expanded;
 
     private final Runnable refresh = new Runnable() {
@@ -47,6 +48,8 @@ public final class FloatingPanel {
                     stale ? "УСТАРЕЛО • " + shortState(current) : shortState(current));
             if (adviceText != null) adviceText.setText(
                     stale ? "Нажми «Анализ + совет» для свежего результата" : advice);
+            if(markersButton!=null)markersButton.setText(
+                    service.isMarkerTrackingEnabled() ? "Метки: выкл" : "Метки: показать");
             handler.postDelayed(this, 1200);
         }
     };
@@ -112,7 +115,7 @@ public final class FloatingPanel {
         b.setOnClickListener(v -> action.run());
         return b;
     }
-    private void row(LinearLayout container,
+    private Button row(LinearLayout container,
                      String first, Runnable firstAction,
                      String second, Runnable secondAction) {
         LinearLayout pair = new LinearLayout(service);
@@ -128,6 +131,7 @@ public final class FloatingPanel {
         rightParams.leftMargin = dp(3);
         pair.addView(left, leftParams);
         pair.addView(right, rightParams);
+        return right;
     }
 
     private TextView text(String content, int size, int color) {
@@ -164,7 +168,7 @@ public final class FloatingPanel {
             root.addView(scroll, menuParams);
             scroll.setVisibility(View.GONE);
 
-            panel.addView(text("RoK Agent 0.2.5", 12, Color.rgb(255, 215, 123)));
+            panel.addView(text("RoK Agent 0.2.6", 12, Color.rgb(255, 215, 123)));
             stateText = text("Ещё не проверен", 12, Color.WHITE);
             stateText.setSingleLine(true);
             stateText.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -173,6 +177,13 @@ public final class FloatingPanel {
             adviceText.setMaxLines(3);
             panel.addView(adviceText);
 
+            markersButton=row(panel, "＋ Здание", () -> {
+                collapse();
+                service.openMarkerEditor();
+            }, "Метки: показать", () -> {
+                collapse();
+                service.toggleMarkerTracking();
+            });
             row(panel, "Анализ + совет", () -> {
                 collapse();
                 service.detectGameScreenAfterLaunch();
@@ -277,6 +288,7 @@ public final class FloatingPanel {
         scroll = null;
         stateText = null;
         adviceText = null;
+        markersButton = null;
         expanded = false;
         suppressed = false;
     }
