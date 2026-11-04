@@ -128,22 +128,22 @@ public final class MainActivity extends Activity {
         statusView=text("Проверяю сервис…",13,Color.rgb(25,51,80));
         statusView.setPadding(dp(12),dp(10),dp(12),dp(10));
         statusView.setBackgroundColor(Color.rgb(229,235,242));
-        main.addView(statusView);
-        main.addView(button("Включить плавающую кнопку в игре",()->{
+        overview.addView(statusView);
+        overview.addView(button("Включить плавающую кнопку в игре",()->{
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null) {toast("Включи специальные возможности");return;}
             svc.setFloatingPanelEnabled(true);
             openGame();
         }));
-        main.addView(space(8));
+        overview.addView(space(8));
 
-        main.addView(heading("Мои здания"));
-        main.addView(text("Выбери здание. Ниже показан только его сохранённый образец.",
+        buildings.addView(heading("Мои здания"));
+        buildings.addView(text("Выбери здание. Ниже показан только его сохранённый образец.",
                 12,Color.rgb(80,96,113)));
-        main.addView(button("Выбрать здание",this::showBuildingCatalog));
+        buildings.addView(button("Выбрать здание",this::showBuildingCatalog));
         catalogSelectionView=text("🏰 Ратуша",15,Color.rgb(27,52,78));
         catalogSelectionView.setTypeface(null,1);
-        main.addView(catalogSelectionView);
+        buildings.addView(catalogSelectionView);
 
         LinearLayout previewRow=new LinearLayout(this);
         previewRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -157,16 +157,16 @@ public final class MainActivity extends Activity {
         referenceCaption.setPadding(dp(12),0,0,0);
         previewRow.addView(referenceCaption,
                 new LinearLayout.LayoutParams(0,-2,1));
-        main.addView(previewRow);
-        main.addView(space(9));
+        buildings.addView(previewRow);
+        buildings.addView(space(9));
 
-        main.addView(button("＋ Добавить здание прямо в игре",()->{
+        buildings.addView(button("＋ Добавить здание прямо в игре",()->{
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null){toast("Включи специальные возможности");return;}
             svc.openMarkerEditorAfterLaunch();
             openGame();
         }));
-        main.addView(button("◉ Показать найденные здания",()->{
+        buildings.addView(button("◉ Показать найденные здания",()->{
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null){toast("Включи специальные возможности");return;}
             svc.showMarkersAfterLaunch();
@@ -174,21 +174,37 @@ public final class MainActivity extends Activity {
         }));
         markerStatusView=text("Сохранённых меток пока нет",12,Color.rgb(75,90,107));
         markerStatusView.setPadding(0,dp(8),0,dp(8));
-        main.addView(markerStatusView);
-        main.addView(text("Поиск на экране не перемещает камеру к зданию. "
+        buildings.addView(markerStatusView);
+        buildings.addView(text("Поиск на экране не перемещает камеру к зданию. "
                 +"После сдвига камеры метки появятся только при новом уверенном совпадении.",
                 12,Color.rgb(111,97,76)));
-        main.addView(space(7));
+        buildings.addView(space(7));
 
-        main.addView(button("Сохранённые здания и удаление",this::showTemplateManager));
-        main.addView(button("⚙ Сервисные инструменты",this::showToolsDialog));
-        main.addView(button("СТОП — отменить действия",this::stopActionsNow));
-        main.addView(space(8));
+        map.addView(heading("Карта и поиск"));
+        mapStatusView=text("Метки: ожидание",13,Color.rgb(66,49,31));
+        map.addView(mapStatusView);
+        map.addView(button("◉ Показать здания на экране",()->{
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null){toast("Включи сервис");return;}
+            svc.showMarkersAfterLaunch();
+            openGame();
+        }));
+        map.addView(button("⌖ Найти выбранное здание — двигать камеру",
+                this::confirmCameraSearch));
+        map.addView(text("Камера сдвигается только по твоей команде. "
+                +"Поиск не гарантирует результат или возврат к исходному виду.",
+                12,Color.rgb(105,75,47)));
+        map.addView(button("■ СТОП",this::stopActionsNow));
+
+        settings.addView(button("Сохранённые здания и удаление",this::showTemplateManager));
+        settings.addView(button("⚙ Сервисные инструменты",this::showToolsDialog));
+        settings.addView(button("СТОП — отменить действия",this::stopActionsNow));
+        settings.addView(space(8));
 
         screenView=text("Экран ещё не проверен",12,Color.rgb(45,67,90));
-        main.addView(screenView);
+        settings.addView(screenView);
         recommendationView=text("Совет появится после анализа",12,Color.rgb(91,102,112));
-        main.addView(recommendationView);
+        settings.addView(recommendationView);
         diagnosticView=text("Техническая диагностика",12,Color.rgb(64,84,100));
 
         toolsContainer.addView(heading("Настройки сервиса"));
@@ -817,6 +833,8 @@ public final class MainActivity extends Activity {
         updateTemplateList();
         updateCatalogControls();
         updateMarkerStatus();
+        if(mapStatusView!=null && markerStatusView!=null)
+            mapStatusView.setText(markerStatusView.getText());
     }
 
     private void updateTemplateList() {
