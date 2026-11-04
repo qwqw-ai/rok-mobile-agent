@@ -208,8 +208,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     if(marker!=null) {
                         BuildingVisionEngine.Frame live=buildingVision.prepare(bitmap);
                         if(live!=null)try {
-                            BuildingVisionEngine.Observation observation=buildingVision.locate(
-                                    live,marker,BuildingMarkerStore.sceneFile(this,"townhall"),
+                            BuildingVisionEngine.Observation observation=buildingVision.locateAcrossViews(
+                                    live,marker,SceneVariantStore.views(this,"townhall"),
                                     BuildingMarkerStore.imageFile(this,"townhall"));
                             if(observation!=null)current=new TargetLockGate.Reading(
                                 observation.x,observation.y,observation.confidence,
@@ -355,8 +355,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     BuildingVisionEngine.Frame frame=buildingVision.prepare(bitmap);
                     if(frame!=null) {
                         try {
-                            BuildingVisionEngine.Observation hit=buildingVision.locate(
-                                frame,saved,BuildingMarkerStore.sceneFile(this,id),
+                            BuildingVisionEngine.Observation hit=buildingVision.locateAcrossViews(
+                                frame,saved,SceneVariantStore.views(this,id),
                                 BuildingMarkerStore.imageFile(this,id));
                             if(hit!=null)found=new MarkerTrackingGate.Candidate(
                                 id,hit.x,hit.y,hit.confidence);
@@ -523,6 +523,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 if(!crop.compress(Bitmap.CompressFormat.PNG,100,output))
                     throw new java.io.IOException("Не удалось сохранить изображение");
             }
+            // A user re-marking this building adds an alternate scale/lighting view.
+            SceneVariantStore.archiveBeforeReplace(this,id);
             // Keep per-building scenery, even after latest.png changes.
             try(FileOutputStream output=new FileOutputStream(
                     BuildingMarkerStore.sceneFile(this,id))) {
@@ -609,8 +611,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
                         try {
                             for(BuildingMarkerStore.Marker ref:refs) {
                                 if(session!=markerSession)break;
-                                BuildingVisionEngine.Observation hit=buildingVision.locate(
-                                    frame,ref,BuildingMarkerStore.sceneFile(this,ref.id),
+                                BuildingVisionEngine.Observation hit=buildingVision.locateAcrossViews(
+                                    frame,ref,SceneVariantStore.views(this,ref.id),
                                     BuildingMarkerStore.imageFile(this,ref.id));
                                 if(diagnostic.length()>0)diagnostic.append("; ");
                                 BuildingCatalog.Entry entry=BuildingCatalog.get(ref.id);
