@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private final LinearLayout[] navPages=new LinearLayout[4];
     private final Button[] navTabs=new Button[4];
     private TextView mapStatusView;
+    private ScrollView contentScroll;
     private String lastPreviewId;
     private long lastPreviewModified=-1;
     private Bitmap lastPreviewBitmap;
@@ -79,6 +80,7 @@ public final class MainActivity extends Activity {
 
     private void buildUI() {
         ScrollView scroll=new ScrollView(this);
+        contentScroll=scroll;
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Color.rgb(245,234,208));
         LinearLayout main=new LinearLayout(this);
@@ -119,11 +121,12 @@ public final class MainActivity extends Activity {
         toolsContainer.setOrientation(LinearLayout.VERTICAL);
         toolsContainer.setPadding(dp(12),dp(8),dp(12),dp(12));
 
-        TextView title=text("RoK Mobile Agent 0.2.8",24,Color.rgb(24,45,75));
+        TextView title=text("♜  RoK Agent 0.2.8",20,Color.rgb(77,48,28));
         title.setTypeface(null,1);
-        main.addView(title);
-        main.addView(text("Здания и метки · Локально на устройстве",12,Color.rgb(99,110,127)));
-        main.addView(space(10));
+        main.addView(title,0);
+        main.addView(text("Городская мастерская • локально",12,
+                Color.rgb(121,88,52)),1);
+        main.addView(space(6),2);
 
         statusView=text("Проверяю сервис…",13,Color.rgb(25,51,80));
         statusView.setPadding(dp(12),dp(10),dp(12),dp(10));
@@ -135,6 +138,13 @@ public final class MainActivity extends Activity {
             svc.setFloatingPanelEnabled(true);
             openGame();
         }));
+        overview.addView(button("＋ Добавить здание",()->{
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null){toast("Включи сервис");return;}
+            svc.openMarkerEditorAfterLaunch();
+            openGame();
+        }));
+        overview.addView(button("⌖ Найти выбранное здание",this::confirmCameraSearch));
         overview.addView(space(8));
 
         buildings.addView(heading("Мои здания"));
@@ -335,6 +345,7 @@ public final class MainActivity extends Activity {
             navTabs[i].setBackground(bg);
             navTabs[i].setTextColor(i==index?Color.WHITE:Color.rgb(240,212,168));
         }
+        if(contentScroll!=null)contentScroll.post(()->contentScroll.scrollTo(0,0));
     }
     private void confirmCameraSearch() {
         BuildingCatalog.Entry entry=BuildingCatalog.get(selectedBuildingId);
