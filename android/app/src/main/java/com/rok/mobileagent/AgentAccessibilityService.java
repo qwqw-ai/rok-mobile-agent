@@ -23,6 +23,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import com.rok.mobileagent.vision.BuildingTitleEvidence;
 import com.rok.mobileagent.vision.BuildingTitleGeometry;
 import com.rok.mobileagent.vision.ScreenDecisionEngine;
@@ -42,6 +44,18 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private boolean running = false;
     private String lastForegroundPackage = "";
     private FloatingPanel floatingPanel;
+    private GameMarkerOverlay gameMarkers;
+    private final MarkerTrackingGate markerGate=new MarkerTrackingGate();
+    private boolean trackingEnabled, markerScanning, markerEditorBusy, editorPanelHidden;
+    private long markerSession=0;
+    private static final long MARKER_REFRESH_MS=7000L;
+    private final Runnable markerRefresh=new Runnable() {
+        @Override public void run() {
+            if(!trackingEnabled)return;
+            if(!markerScanning && !markerEditorBusy)scanMarkersNow();
+            handler.postDelayed(this,MARKER_REFRESH_MS);
+        }
+    };
 
     public static AgentAccessibilityService instance() { return current; }
 
@@ -50,6 +64,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
         current = this;
         status("Сервис специальных возможностей активен");
         floatingPanel = new FloatingPanel(this);
+        gameMarkers = new GameMarkerOverlay(this);
         handler.postDelayed(() -> {
             if (floatingPanel != null) floatingPanel.sync(onGame());
         }, 700);
@@ -63,6 +78,10 @@ public final class AgentAccessibilityService extends AccessibilityService {
                         || event.getEventType() == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
             lastForegroundPackage = event.getPackageName().toString();
             if (floatingPanel != null) floatingPanel.sync(onGame());
+            if (!onGame() && gameMarkers!=null && !gameMarkers.isEditing()) {
+                gameMarkers.removePins();
+                markerGate.reset();
+            }
         }
     }
 
@@ -72,6 +91,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
 
     @Override public void onInterrupt() { stopNow("Прервано системой"); }
     @Override public void onDestroy() {
+        disableMarkerTracking();
+        if (gameMarkers != null) {gameMarkers.remove();gameMarkers=null;}
         if (floatingPanel != null) { floatingPanel.remove(); floatingPanel = null; }
         stopNow("Сервис отключён");
         current = null;
@@ -100,6 +121,226 @@ public final class AgentAccessibilityService extends AccessibilityService {
 
     private File templateFile(String name) {
         return new File(new File(getFilesDir(), "templates"), name + ".png");
+    }
+
+    public boolean isMarkerTrackingEnabled() {return trackingEnabled;}
+
+    /** One action from the floating panel: freeze a live game frame for marking. */
+    public void openMarkerEditor() {
+        if(running || markerEditorBusy || markerScanning) {
+            status("Редактор недоступен, пока выполняется другая задача");return;
+        }
+        if(!onGame()) {status("Открой город в Rise of Kingdoms");return;}
+        markerEditorBusy=true;
+        if(gameMarkers!=null)gameMarkers.removePins();
+        status("Открываю редактор зданий поверх игры");
+        grabScreen(bitmap -> {
+            if(!onGame() || gameMarkers==null) {
+                bitmap.recycle();markerEditorBusy=false;
+                status("Открой Rise of Kingdoms и повтори");return;
+            }
+            editorPanelHidden=floatingPanel!=null && floatingPanel.suspend();
+            String id=getSharedPreferences("agent",MODE_PRIVATE)
+                    .getString("selected_building","townhall");
+            try {
+                gameMarkers.showEditor(bitmap,id,new GameMarkerOverlay.Placement(){
+                    @Override public void save(String buildingId,int x,int y,Bitmap image) {
+                        saveInGameMarker(buildingId,x,y,image);
+                    }
+                    @Override public void cancel() {
+                        finishMarkerEditor("Разметка отменена");
+                    }
+                });
+                status("Выбери здание и нажми на него на замороженном игровом кадре");
+            } catch (RuntimeException error) {
+                if(!bitmap.isRecycled())bitmap.recycle();
+                finishMarkerEditor("Не удалось открыть редактор");
+            }
+        },error->{
+            markerEditorBusy=false;
+            status("Ошибка снимка: "+error);
+        });
+    }
+
+    private void saveInGameMarker(String id,int x,int y,Bitmap source) {
+        BuildingCatalog.Entry entry=BuildingCatalog.get(id);
+        if(entry==null || source==null || source.isRecycled()){
+            finishMarkerEditor("Здание не выбрано");return;
+        }
+        MarkerGeometry.Box bounds=MarkerGeometry.anchorCrop(
+                source.getWidth(),source.getHeight(),x,y);
+        if(bounds==null){finishMarkerEditor("Недопустимая область метки");return;}
+        Bitmap crop=null;
+        try {
+            File file=BuildingMarkerStore.imageFile(this,id);
+            File parent=file.getParentFile();
+            if(!parent.exists()&&!parent.mkdirs())
+                throw new java.io.IOException("Нет папки для изображения");
+            crop=Bitmap.createBitmap(source,bounds.left,bounds.top,bounds.width,bounds.height);
+            try(FileOutputStream output=new FileOutputStream(file)) {
+                if(!crop.compress(Bitmap.CompressFormat.PNG,100,output))
+                    throw new java.io.IOException("Не удалось сохранить изображение");
+            }
+            // Store the exact frozen frame too for the existing offline editor.
+            try(FileOutputStream output=new FileOutputStream(screenshotFile())){
+                source.compress(Bitmap.CompressFormat.PNG,100,output);
+            }
+            BuildingMarkerStore.save(this,id,x,y,source.getWidth(),source.getHeight(),
+                    screenshotFile().lastModified());
+            getSharedPreferences("agent",MODE_PRIVATE).edit()
+                    .putString("selected_building",id).apply();
+            finishMarkerEditor(entry.icon+" "+entry.label+": метка сохранена");
+        } catch(Exception ex) {
+            finishMarkerEditor("Ошибка сохранения: "+ex.getMessage());
+        } finally {
+            if(crop!=null)crop.recycle();
+        }
+    }
+
+    private void finishMarkerEditor(String message) {
+        if(gameMarkers!=null)gameMarkers.closeEditor();
+        if(floatingPanel!=null)floatingPanel.resume(editorPanelHidden);
+        editorPanelHidden=false;
+        markerEditorBusy=false;
+        markerGate.reset();
+        status(message);
+        if(trackingEnabled)scanMarkersNow();
+    }
+
+    public void toggleMarkerTracking() {
+        if(trackingEnabled){disableMarkerTracking();status("Отображение найденных зданий выключено");}
+        else {
+            if(!onGame()){status("Сначала открой Rise of Kingdoms");return;}
+            trackingEnabled=true;
+            markerGate.reset();
+            markerSession++;
+            handler.removeCallbacks(markerRefresh);
+            handler.post(markerRefresh);
+            status("Поиск зданий включён: метки появятся после двух проверок");
+        }
+    }
+
+    private void disableMarkerTracking() {
+        trackingEnabled=false;
+        markerSession++;
+        handler.removeCallbacks(markerRefresh);
+        markerGate.reset();
+        if(gameMarkers!=null)gameMarkers.removePins();
+    }
+
+    /** Read-only periodic recognition: never sends taps to the game. */
+    public void scanMarkersNow() {
+        if(!trackingEnabled || markerScanning || markerEditorBusy || running)return;
+        if(!onGame()) {
+            if(gameMarkers!=null)gameMarkers.removePins();
+            markerGate.reset();
+            return;
+        }
+        List<BuildingMarkerStore.Marker> refs=BuildingMarkerStore.all(this);
+        if(refs.isEmpty()) {
+            if(gameMarkers!=null)gameMarkers.removePins();
+            status("Нет меток: добавь здание через кнопку «＋ Здание»");
+            return;
+        }
+        final long session=markerSession;
+        markerScanning=true;
+        if(gameMarkers!=null)gameMarkers.removePins();
+        grabScreen(bitmap -> {
+            new Thread(() -> {
+                List<MarkerTrackingGate.Candidate> candidates=new ArrayList<>();
+                try {
+                    for(BuildingMarkerStore.Marker ref:refs) {
+                        if(session!=markerSession)break;
+                        if(ref.screenWidth!=bitmap.getWidth()
+                                || ref.screenHeight!=bitmap.getHeight())continue;
+                        File saved=BuildingMarkerStore.imageFile(this,ref.id);
+                        Bitmap template=BitmapFactory.decodeFile(saved.getAbsolutePath());
+                        if(template==null)continue;
+                        try {
+                            if(!markerHasTexture(template))continue;
+                            MarkerTrackingGate.Candidate found=recognizeMarker(
+                                    bitmap,ref,template);
+                            if(found!=null)candidates.add(found);
+                        } finally {template.recycle();}
+                    }
+                } catch(Exception e) {
+                    Log.w("RoKAgent","Marker search failed",e);
+                } finally {bitmap.recycle();}
+                handler.post(() -> {
+                    markerScanning=false;
+                    if(!trackingEnabled || session!=markerSession
+                            || !onGame() || gameMarkers==null)return;
+                    List<MarkerTrackingGate.Candidate> verified=markerGate.accept(candidates);
+                    List<GameMarkerOverlay.Pin> display=new ArrayList<>();
+                    for(MarkerTrackingGate.Candidate found:verified) {
+                        BuildingCatalog.Entry entry=BuildingCatalog.get(found.id);
+                        if(entry!=null) display.add(new GameMarkerOverlay.Pin(
+                                entry.id,entry.icon,found.x,found.y));
+                    }
+                    gameMarkers.setPins(display);
+                    status("Найдено зданий: "+display.size()+" / "+refs.size()
+                            +"; неопределённые метки скрыты");
+                });
+            },"RoK-marker-search").start();
+        },error -> {
+            markerScanning=false;
+            markerGate.reset();
+            if(gameMarkers!=null)gameMarkers.removePins();
+            status("Не удалось проверить метки: "+error);
+        });
+    }
+
+    private static boolean markerHasTexture(Bitmap bitmap) {
+        int width=bitmap.getWidth(),height=bitmap.getHeight();
+        if(width<40||height<40)return false;
+        double sum=0,sum2=0;
+        int n=0;
+        for(int y=height/12;y<height*11/12;y+=Math.max(1,height/11)) {
+            for(int x=width/12;x<width*11/12;x+=Math.max(1,width/11)) {
+                int p=bitmap.getPixel(x,y);
+                double l=(((p>>16)&255)*77+((p>>8)&255)*150+(p&255)*29)/256d;
+                sum+=l;sum2+=l*l;n++;
+            }
+        }
+        return n>10 && sum2/n-(sum/n)*(sum/n)>=280d;
+    }
+
+    private MarkerTrackingGate.Candidate recognizeMarker(Bitmap image,
+              BuildingMarkerStore.Marker marker,Bitmap original) {
+        int originalX=MarkerGeometry.denormalized(marker.x,marker.screenWidth);
+        int originalY=MarkerGeometry.denormalized(marker.y,marker.screenHeight);
+        MarkerGeometry.Box box=MarkerGeometry.anchorCrop(marker.screenWidth,
+                marker.screenHeight,originalX,originalY);
+        if(box==null)return null;
+        float best=-1f;
+        float cx=0,cy=0;
+        // A small scale sweep tolerates modest zoom adjustments; more dramatic
+        // changes and rotated objects require re-training.
+        for(float scale:new float[]{1.0f,.92f,1.08f}) {
+            Bitmap tpl=original;
+            try {
+                if(scale!=1f) {
+                    int w=Math.max(30,Math.round(original.getWidth()*scale));
+                    int h=Math.max(30,Math.round(original.getHeight()*scale));
+                    if(w>image.getWidth()||h>image.getHeight())continue;
+                    tpl=Bitmap.createScaledBitmap(original,w,h,true);
+                }
+                ScreenMatcher.Result match=ScreenMatcher.locate(image,tpl,false);
+                if(match!=null && match.score>best) {
+                    best=match.score;
+                    cx=match.x+(originalX-(box.left+box.width/2f))*scale;
+                    cy=match.y+(originalY-(box.top+box.height/2f))*scale;
+                }
+                if(best>=.998f)break;
+            } finally {
+                if(tpl!=original)tpl.recycle();
+            }
+        }
+        if(!Float.isFinite(best)||best<.982f
+                ||cx<0||cy<0||cx>=image.getWidth()||cy>=image.getHeight())return null;
+        return new MarkerTrackingGate.Candidate(marker.id,
+                MarkerGeometry.normalized(Math.round(cx),image.getWidth()),
+                MarkerGeometry.normalized(Math.round(cy),image.getHeight()),best);
     }
 
     public void captureAfterLaunch() {
@@ -429,6 +670,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
     }
 
     public void stopNow(String message) {
+        if(markerEditorBusy)finishMarkerEditor("Разметка остановлена");
+        if(trackingEnabled)disableMarkerTracking();
         token++;
         running = false;
         runningNames.clear();
@@ -521,6 +764,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private void grabScreen(FrameReady onReady, FrameError onError) {
         // Hide the overlay so it never becomes part of the image matcher input.
         final boolean hidden = floatingPanel != null && floatingPanel.suspend();
+        final boolean pinsHidden = gameMarkers != null && gameMarkers.suspendPins();
         handler.postDelayed(() -> {
           try {
             takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
@@ -538,15 +782,18 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     finally {
                         buffer.close();
                         if (floatingPanel != null) floatingPanel.resume(hidden);
+                        if (gameMarkers != null) gameMarkers.resumePins(pinsHidden);
                     }
                 }
                 @Override public void onFailure(int errorCode) {
                     if (floatingPanel != null) floatingPanel.resume(hidden);
+                    if (gameMarkers != null) gameMarkers.resumePins(pinsHidden);
                     onError.accept("код Android " + errorCode);
                 }
             });
           } catch (Exception e) {
               if (floatingPanel != null) floatingPanel.resume(hidden);
+              if (gameMarkers != null) gameMarkers.resumePins(pinsHidden);
               onError.accept(e.getMessage());
           }
         }, hidden ? 170 : 0);
