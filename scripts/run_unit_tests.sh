@@ -25,7 +25,7 @@ javac -encoding UTF-8 -d "$OUT" \
 
 for test in PixelMatcherTest LightingMatcherTest GameScreenDetectorTest \
     MenuScreenDetectorTest NamedBuildingTest BuildingCatalogTest MarkerGeometryTest MarkerTrackingGateTest RecommendationEngineTest \
-    ScreenDecisionEngineTest BuildingTitleEvidenceTest BuildingTitleGeometryTest TaskPlannerTest EventJournalTest; do
+    ScreenDecisionEngineTest BuildingTitleEvidenceTest BuildingTitleGeometryTest SceneQualityGateTest SceneLightingTest TaskPlannerTest EventJournalTest; do
   echo "==> $test"
   java -cp "$OUT" "$test"
 done
