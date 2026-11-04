@@ -347,7 +347,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     cx=match.x+(originalX-(box.left+box.width/2f))*scale;
                     cy=match.y+(originalY-(box.top+box.height/2f))*scale;
                 }
-                if(best>=.998f)break;
+                if(best>=.985f)break;
             } finally {
                 if(tpl!=original)tpl.recycle();
             }
