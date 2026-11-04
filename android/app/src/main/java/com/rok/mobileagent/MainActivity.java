@@ -8,6 +8,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -69,17 +70,17 @@ public final class MainActivity extends Activity {
     private void buildUI() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(244, 247, 252));
+        scroll.setBackgroundColor(Color.rgb(244, 243, 238));
         LinearLayout main = new LinearLayout(this);
         main.setPadding(dp(18), dp(24), dp(18), dp(32));
         main.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(main);
         setContentView(scroll);
 
-        TextView title = text("RoK Mobile Agent 0.2.5", 24, Color.rgb(22, 39, 61));
+        TextView title = text("RoK Mobile Agent 0.2.6", 26, Color.rgb(23, 43, 70));
         title.setTypeface(null, 1);
         main.addView(title);
-        main.addView(text("Независимый игровой помощник • локально • без root и ChatGPT", 13, Color.DKGRAY));
+        main.addView(text("Город под контролем · Все шаблоны остаются на устройстве", 13, Color.rgb(98, 113, 131)));
         main.addView(space(12));
 
         statusView = text("Проверка состояния…", 14, Color.rgb(25, 46, 69));
@@ -135,39 +136,59 @@ public final class MainActivity extends Activity {
         main.addView(text("Включи сервис RoK в настройках Android.",12,Color.DKGRAY));
         main.addView(space(14));
 
-        main.addView(heading("Здания и метки"));
-        main.addView(button("Выбрать здание из каталога", this::showBuildingCatalog));
-        catalogSelectionView=text("Выбрано: Ратуша",14,Color.rgb(28,52,80));
-        main.addView(catalogSelectionView);
-        main.addView(text("Открой город, сделай снимок и поставь метку на нужное здание.",
-                12,Color.DKGRAY));
-        main.addView(space(10));
-
-        main.addView(button("Сделать снимок игры через 5 секунд", () -> {
+        main.addView(heading("Мои здания"));
+        main.addView(text("Добавь здание прямо поверх игры: выбери тип и коснись его на снимке. "
+                + "Вводить названия и отдельно сохранять фотографии больше не нужно.",
+                13,Color.rgb(70,88,110)));
+        main.addView(button("＋ Добавить здание в игре", () -> {
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
-            if(svc==null) { toast("Включи сервис специальных возможностей"); return; }
+            if(svc==null) {toast("Сначала включи сервис специальных возможностей");return;}
+            svc.openMarkerEditorAfterLaunch();
+            openGame();
+        }));
+        main.addView(button("◉ Показать найденные здания", () -> {
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null) {toast("Сначала включи сервис специальных возможностей");return;}
+            svc.showMarkersAfterLaunch();
+            openGame();
+        }));
+        catalogSelectionView=text("Выбрано: Ратуша",13,Color.rgb(30,56,85));
+        main.addView(catalogSelectionView);
+        markerStatusView=text("Метки ещё не добавлены",12,Color.rgb(59,78,97));
+        main.addView(markerStatusView);
+        main.addView(button("Управлять сохранёнными метками", this::showTemplateManager));
+        main.addView(space(12));
+        LinearLayout legacy=new LinearLayout(this);
+        legacy.setOrientation(LinearLayout.VERTICAL);
+        main.addView(button("Обучение по снимку (дополнительно) ▾", () -> {
+            boolean expanded=legacy.getVisibility()==View.VISIBLE;
+            legacy.setVisibility(expanded?View.GONE:View.VISIBLE);
+        }));
+        main.addView(legacy);
+        legacy.setVisibility(View.GONE);
+        legacy.addView(text("Здесь оставлены прежние инструменты для ручной диагностики.",
+                12,Color.rgb(70,88,110)));
+        legacy.addView(button("Выбрать здание из каталога", this::showBuildingCatalog));
+        legacy.addView(button("Сделать снимок игры через 5 секунд", () -> {
+            AgentAccessibilityService svc=AgentAccessibilityService.instance();
+            if(svc==null) {toast("Включи сервис специальных возможностей");return;}
             svc.captureAfterLaunch();
             openGame();
         }));
-        main.addView(text("После снимка вернись сюда и нажми «Поставить метку».",
-                12,Color.DKGRAY));
-
-        cropView = new RegionSelectorView(this);
-        LinearLayout.LayoutParams cropParams = new LinearLayout.LayoutParams(-1, dp(250));
-        cropParams.topMargin = dp(8);
-        cropParams.bottomMargin = dp(8);
-        main.addView(cropView, cropParams);
-        main.addView(button("📍 Поставить метку выбранного здания", () -> {
-            if(lastImage==null) { toast("Сначала сделай снимок города"); return; }
-            BuildingCatalog.Entry selected=BuildingCatalog.get(selectedBuildingId);
-            cropView.setMarkerMode(true,(x,y) -> saveBuildingMarker(x,y));
-            toast("Коснись центра здания «"+selected.label+"» на снимке");
+        cropView=new RegionSelectorView(this);
+        LinearLayout.LayoutParams cropParams=new LinearLayout.LayoutParams(-1,dp(250));
+        cropParams.topMargin=dp(8);
+        cropParams.bottomMargin=dp(8);
+        legacy.addView(cropView,cropParams);
+        legacy.addView(button("📍 Поставить метку на снимке", () -> {
+            if(lastImage==null) {toast("Сначала сделай снимок города");return;}
+            BuildingCatalog.Entry chosen=BuildingCatalog.get(selectedBuildingId);
+            cropView.setMarkerMode(true,(x,y)->saveBuildingMarker(x,y));
+            toast("Нажми на здание: "+chosen.label);
         }));
-        main.addView(button("Проверить метки на текущем снимке", this::verifyBuildingMarkers));
-        markerStatusView=text("Метки ещё не добавлены",12,Color.rgb(40,65,90));
-        main.addView(markerStatusView);
-        main.addView(button("Управление снимками и метками", this::showTemplateManager));
-        main.addView(space(12));
+        legacy.addView(button("Проверить метки на снимке", this::verifyBuildingMarkers));
+        legacy.addView(space(12));
+
         LinearLayout advanced=new LinearLayout(this);
         advanced.setOrientation(LinearLayout.VERTICAL);
         main.addView(button("Дополнительные инструменты ▾", () -> {
@@ -254,6 +275,19 @@ public final class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(title);
         b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(14);
+        b.setMinHeight(dp(46));
+        b.setPadding(dp(12),dp(9),dp(12),dp(9));
+        GradientDrawable bg=new GradientDrawable();
+        bg.setColor(Color.rgb(36,67,105));
+        bg.setCornerRadius(dp(12));
+        bg.setStroke(dp(1),Color.rgb(187,149,88));
+        b.setBackgroundTintList(null);
+        b.setBackground(bg);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.setMargins(0,dp(3),0,dp(3));
+        b.setLayoutParams(lp);
         b.setOnClickListener(v -> action.run());
         return b;
     }
