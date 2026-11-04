@@ -44,8 +44,12 @@ public final class FloatingPanel {
             long analyzed = prefs.getLong("analysis_timestamp", 0L);
             boolean stale = analyzed <= 0L ||
                     System.currentTimeMillis() - analyzed > 60000L;
-            if (stateText != null) stateText.setText(
-                    stale ? "УСТАРЕЛО • " + shortState(current) : shortState(current));
+            String scanStatus=prefs.getString("status","");
+            boolean markerStatus=scanStatus.startsWith("Найдено зданий:")
+                    || scanStatus.startsWith("Поиск")
+                    || scanStatus.startsWith("Найдено:");
+            if (stateText != null) stateText.setText(markerStatus
+                    ? scanStatus : stale?"Анализ ещё не обновлён":shortState(current));
             if (adviceText != null) adviceText.setText(
                     stale ? "Нажми «Анализ + совет» для свежего результата" : advice);
             if(markersButton!=null)markersButton.setText(
@@ -170,7 +174,8 @@ public final class FloatingPanel {
 
             panel.addView(text("♜ RoK Agent 0.2.8", 11, Color.rgb(248, 211, 140)));
             stateText = text("Проверка экрана", 10, Color.WHITE);
-            stateText.setSingleLine(true);
+            stateText.setSingleLine(false);
+            stateText.setMaxLines(2);
             stateText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             panel.addView(stateText);
             adviceText = text("Нажми «Анализ»", 9, Color.rgb(228, 203, 174));

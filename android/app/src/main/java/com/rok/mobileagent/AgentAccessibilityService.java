@@ -396,6 +396,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
         grabScreen(bitmap -> {
             new Thread(() -> {
                 List<MarkerTrackingGate.Candidate> candidates=new ArrayList<>();
+                StringBuilder diagnostic=new StringBuilder();
                 try {
                     for(BuildingMarkerStore.Marker ref:refs) {
                         if(session!=markerSession)break;
@@ -408,7 +409,13 @@ public final class AgentAccessibilityService extends AccessibilityService {
                             if(!markerHasTexture(template))continue;
                             MarkerTrackingGate.Candidate found=recognizeMarker(
                                     bitmap,ref,template);
-                            if(found!=null)candidates.add(found);
+                            if(diagnostic.length()>0) diagnostic.append("; ");
+                            BuildingCatalog.Entry named=BuildingCatalog.get(ref.id);
+                            diagnostic.append(named!=null?named.label:ref.id);
+                            diagnostic.append(" ");
+                            diagnostic.append(found==null?"—":String.format(
+                                    java.util.Locale.US,"%.3f",found.score));
+                            if(found!=null && found.score>=.953f)candidates.add(found);
                         } finally {template.recycle();}
                     }
                 } catch(Exception e) {
@@ -427,7 +434,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     }
                     gameMarkers.setPins(display);
                     status("Найдено зданий: "+display.size()+" / "+refs.size()
-                            +"; неопределённые метки скрыты");
+                            +"; оценки: "+diagnostic);
                 });
             },"RoK-marker-search").start();
         },error -> {
@@ -484,7 +491,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 if(tpl!=original)tpl.recycle();
             }
         }
-        if(!Float.isFinite(best)||best<.982f
+        if(!Float.isFinite(best)||best<.85f
                 ||cx<0||cy<0||cx>=image.getWidth()||cy>=image.getHeight())return null;
         return new MarkerTrackingGate.Candidate(marker.id,
                 MarkerGeometry.normalized(Math.round(cx),image.getWidth()),

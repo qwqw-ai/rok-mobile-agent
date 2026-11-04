@@ -27,7 +27,7 @@ public final class MarkerTrackingGate {
         if(fresh==null) {reset();return confirmed;}
         for(Candidate item:fresh) {
             if(item==null || item.id==null || !Float.isFinite(item.score)
-                    || item.score<.982f || !Float.isFinite(item.x)
+                    || item.score<.953f || !Float.isFinite(item.x)
                     || !Float.isFinite(item.y) || item.x<0f || item.y<0f
                     || item.x>1f || item.y>1f) continue;
             boolean collision=false;
