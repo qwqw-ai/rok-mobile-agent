@@ -49,7 +49,7 @@ public final class FloatingPanel {
             if (adviceText != null) adviceText.setText(
                     stale ? "Нажми «Анализ + совет» для свежего результата" : advice);
             if(markersButton!=null)markersButton.setText(
-                    service.isMarkerTrackingEnabled() ? "Метки: выкл" : "Метки: показать");
+                    service.isMarkerTrackingEnabled() ? "Метки: вкл" : "Метки: выкл");
             handler.postDelayed(this, 1200);
         }
     };
@@ -106,12 +106,12 @@ public final class FloatingPanel {
         Button b = new Button(service);
         b.setText(label);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(11);
+        b.setTextSize(10);
         b.setAllCaps(false);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setPadding(dp(2), 0, dp(2), 0);
-        b.setBackground(background(Color.rgb(32, 69, 102), 8));
+        b.setBackground(background(Color.rgb(78, 53, 35), 8));
         b.setOnClickListener(v -> action.run());
         return b;
     }
@@ -120,7 +120,7 @@ public final class FloatingPanel {
                      String second, Runnable secondAction) {
         LinearLayout pair = new LinearLayout(service);
         pair.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1, dp(34));
+        LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(-1, dp(32));
         pairParams.topMargin = dp(4);
         container.addView(pair, pairParams);
         Button left = button(first, firstAction);
@@ -147,63 +147,61 @@ public final class FloatingPanel {
         try {
             root = new LinearLayout(service);
             root.setOrientation(LinearLayout.VERTICAL);
-            Button toggle = button("RoK", () -> expand(!expanded));
-            toggle.setTextSize(14);
-            toggle.setBackground(background(Color.rgb(21, 47, 77), 26));
-            root.addView(toggle, new LinearLayout.LayoutParams(dp(52), dp(52)));
+            Button toggle = button("♜", () -> expand(!expanded));
+            toggle.setTextSize(21);
+            toggle.setBackground(background(Color.rgb(62, 43, 31), 24));
+            root.addView(toggle, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
             scroll = new ScrollView(service);
             scroll.setFillViewport(false);
             scroll.setVerticalScrollBarEnabled(false);
             LinearLayout panel = new LinearLayout(service);
             panel.setOrientation(LinearLayout.VERTICAL);
-            panel.setPadding(dp(8), dp(8), dp(8), dp(8));
-            panel.setBackground(background(Color.argb(234, 18, 35, 58), 10));
+            panel.setPadding(dp(5), dp(5), dp(5), dp(5));
+            panel.setBackground(background(Color.argb(238, 49, 34, 26), 10));
             scroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
 
             int availableHeight = service.getResources().getDisplayMetrics().heightPixels;
-            int maxScroll = Math.min(dp(225), Math.max(dp(90), availableHeight - dp(102)));
-            LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(224), maxScroll);
+            int maxScroll = Math.min(dp(168), Math.max(dp(90), availableHeight - dp(55)));
+            LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(dp(178), maxScroll);
             menuParams.topMargin = dp(4);
             root.addView(scroll, menuParams);
             scroll.setVisibility(View.GONE);
 
-            panel.addView(text("RoK Agent 0.2.7", 12, Color.rgb(255, 215, 123)));
-            stateText = text("Ещё не проверен", 12, Color.WHITE);
+            panel.addView(text("♜ RoK Agent 0.2.8", 11, Color.rgb(248, 211, 140)));
+            stateText = text("Проверка экрана", 10, Color.WHITE);
             stateText.setSingleLine(true);
             stateText.setEllipsize(android.text.TextUtils.TruncateAt.END);
             panel.addView(stateText);
-            adviceText = text("Нажми «Анализ» для совета", 10, Color.rgb(215, 230, 239));
-            adviceText.setMaxLines(3);
+            adviceText = text("Нажми «Анализ»", 9, Color.rgb(228, 203, 174));
+            adviceText.setMaxLines(1);
             panel.addView(adviceText);
 
-            markersButton=row(panel, "＋ Здание", () -> {
+            markersButton=row(panel, "＋ Метка", () -> {
                 collapse();
                 service.openMarkerEditor();
-            }, "Метки: показать", () -> {
+            }, "Метки: выкл", () -> {
                 collapse();
                 service.toggleMarkerTracking();
             });
-            row(panel, "Анализ + совет", () -> {
+            row(panel, "⌖ Камера", () -> {
+                collapse();
+                String id=service.getSharedPreferences("agent", Context.MODE_PRIVATE)
+                        .getString("selected_building","townhall");
+                service.findBuildingWithCameraAfterLaunch(id);
+            }, "✦ Анализ", () -> {
                 collapse();
                 service.detectGameScreenAfterLaunch();
-            }, "Снимок", () -> {
-                collapse();
-                service.captureAfterLaunch();
             });
-            row(panel, "СТОП", () -> {
+            row(panel, "■ СТОП", () -> {
                 service.stopNow("Остановлено из плавающей панели");
                 collapse();
-            }, "Приложение", () -> {
+            }, "⚙ Меню", () -> {
                 collapse();
-                Intent i = new Intent(service, MainActivity.class);
-                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                Intent i=new Intent(service,MainActivity.class);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
                 service.startActivity(i);
             });
-            row(panel, "Свернуть", this::collapse,
-                    "Скрыть RoK", () -> enable(false));
-            panel.addView(text("Совет не запускает действий и не расходует ресурсы",
-                    9, Color.rgb(175, 205, 218)));
 
             params = new WindowManager.LayoutParams(-2, -2,
                     WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -213,10 +211,10 @@ public final class FloatingPanel {
             params.gravity = Gravity.TOP | Gravity.LEFT;
             int sw = service.getResources().getDisplayMetrics().widthPixels;
             int sh = service.getResources().getDisplayMetrics().heightPixels;
-            params.x = Math.max(0, Math.min(sw-dp(58),
+            params.x = Math.max(0, Math.min(sw-dp(43),
                     service.getSharedPreferences("agent", Context.MODE_PRIVATE)
-                            .getInt("floating_x", sw-dp(68))));
-            params.y = Math.max(dp(12), Math.min(sh-dp(58),
+                            .getInt("floating_x", sw-dp(51))));
+            params.y = Math.max(dp(12), Math.min(sh-dp(43),
                     service.getSharedPreferences("agent", Context.MODE_PRIVATE)
                             .getInt("floating_y", dp(90))));
             toggle.setOnTouchListener(new View.OnTouchListener() {
@@ -239,10 +237,10 @@ public final class FloatingPanel {
                             if (moved && root != null) {
                                 params.x = Math.max(0, Math.min(
                                         originalX + Math.round(dx),
-                                        service.getResources().getDisplayMetrics().widthPixels-dp(58)));
+                                        service.getResources().getDisplayMetrics().widthPixels-dp(43)));
                                 params.y = Math.max(dp(12), Math.min(
                                         originalY + Math.round(dy),
-                                        service.getResources().getDisplayMetrics().heightPixels-dp(58)));
+                                        service.getResources().getDisplayMetrics().heightPixels-dp(43)));
                                 wm.updateViewLayout(root, params);
                             }
                             return true;
@@ -272,8 +270,8 @@ public final class FloatingPanel {
         if (value) {
             int sw = service.getResources().getDisplayMetrics().widthPixels;
             int sh = service.getResources().getDisplayMetrics().heightPixels;
-            int menuHeight = scroll.getLayoutParams().height + dp(58);
-            params.x = Math.max(0, Math.min(params.x, sw - dp(228)));
+            int menuHeight = scroll.getLayoutParams().height + dp(42);
+            params.x = Math.max(0, Math.min(params.x, sw - dp(180)));
             params.y = Math.max(dp(12), Math.min(params.y, sh - menuHeight - dp(12)));
         }
         wm.updateViewLayout(root, params);
