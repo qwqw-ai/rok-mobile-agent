@@ -47,6 +47,9 @@ public final class MainActivity extends Activity {
     private TextView referenceCaption;
     private ImageView referenceImage;
     private LinearLayout toolsContainer;
+    private final LinearLayout[] navPages=new LinearLayout[4];
+    private final Button[] navTabs=new Button[4];
+    private TextView mapStatusView;
     private String lastPreviewId;
     private long lastPreviewModified=-1;
     private Bitmap lastPreviewBitmap;
@@ -77,17 +80,46 @@ public final class MainActivity extends Activity {
     private void buildUI() {
         ScrollView scroll=new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(246,245,241));
+        scroll.setBackgroundColor(Color.rgb(245,234,208));
         LinearLayout main=new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
-        main.setPadding(dp(16),dp(22),dp(16),dp(30));
+        main.setPadding(dp(16),dp(8),dp(16),dp(10));
         scroll.addView(main);
-        setContentView(scroll);
+        LinearLayout shell=new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout nav=new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setBackgroundColor(Color.rgb(53,38,31));
+        String[] labels={"⌂ Обзор","♜ Здания","⌖ Карта","⚙ Настройки"};
+        for(int i=0;i<4;i++){
+            final int index=i;
+            Button tab=new Button(this);
+            tab.setAllCaps(false);
+            tab.setText(labels[i]);
+            tab.setTextSize(11);
+            tab.setMinHeight(0);tab.setMinimumHeight(0);
+            tab.setPadding(0,0,0,0);
+            tab.setOnClickListener(v->showNavPage(index));
+            nav.addView(tab,new LinearLayout.LayoutParams(0,dp(50),1));
+            navTabs[i]=tab;
+        }
+        shell.addView(nav);
+        setContentView(shell);
+        for(int i=0;i<4;i++){
+            LinearLayout page=new LinearLayout(this);
+            page.setOrientation(LinearLayout.VERTICAL);
+            page.setVisibility(View.GONE);
+            main.addView(page);
+            navPages[i]=page;
+        }
+        LinearLayout overview=navPages[0],buildings=navPages[1],
+                map=navPages[2],settings=navPages[3];
         toolsContainer=new LinearLayout(this);
         toolsContainer.setOrientation(LinearLayout.VERTICAL);
         toolsContainer.setPadding(dp(12),dp(8),dp(12),dp(12));
 
-        TextView title=text("RoK Mobile Agent 0.2.7",24,Color.rgb(24,45,75));
+        TextView title=text("RoK Mobile Agent 0.2.8",24,Color.rgb(24,45,75));
         title.setTypeface(null,1);
         main.addView(title);
         main.addView(text("Здания и метки · Локально на устройстве",12,Color.rgb(99,110,127)));
@@ -274,8 +306,35 @@ public final class MainActivity extends Activity {
                 +"Использование игровых ботов может противоречить правилам игры. "
                 +"Сценарии выполняются только после явного запуска.",
                 12,Color.rgb(117,66,40)));
+        showNavPage(0);
     }
 
+    private void showNavPage(int index) {
+        if(index<0||index>=navPages.length)return;
+        for(int i=0;i<navPages.length;i++){
+            navPages[i].setVisibility(i==index?View.VISIBLE:View.GONE);
+            GradientDrawable bg=new GradientDrawable();
+            bg.setColor(i==index?Color.rgb(151,99,46):Color.rgb(53,38,31));
+            bg.setStroke(dp(1),Color.rgb(192,145,65));
+            navTabs[i].setBackground(bg);
+            navTabs[i].setTextColor(i==index?Color.WHITE:Color.rgb(240,212,168));
+        }
+    }
+    private void confirmCameraSearch() {
+        BuildingCatalog.Entry entry=BuildingCatalog.get(selectedBuildingId);
+        if(entry==null)return;
+        new AlertDialog.Builder(this).setTitle("Поиск: "+entry.label)
+                .setMessage("Разрешить до четырёх коротких сдвигов камеры? "
+                        +"Поиск не гарантирует обнаружения и точного возврата. "
+                        +"Кнопка СТОП прервёт процесс.")
+                .setNegativeButton("Отмена",null)
+                .setPositiveButton("Начать",(d,w)->{
+                    AgentAccessibilityService svc=AgentAccessibilityService.instance();
+                    if(svc==null){toast("Включи сервис");return;}
+                    svc.findBuildingWithCameraAfterLaunch(entry.id);
+                    openGame();
+                }).show();
+    }
     private void showToolsDialog() {
         if(toolsContainer==null)return;
         android.view.ViewParent parent=toolsContainer.getParent();
@@ -311,12 +370,12 @@ public final class MainActivity extends Activity {
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setTextSize(14);
-        b.setMinHeight(dp(46));
+        b.setMinHeight(dp(38));
         b.setPadding(dp(12),dp(9),dp(12),dp(9));
         GradientDrawable bg=new GradientDrawable();
-        bg.setColor(Color.rgb(36,67,105));
-        bg.setCornerRadius(dp(12));
-        bg.setStroke(dp(1),Color.rgb(187,149,88));
+        bg.setColor(Color.rgb(76,53,35));
+        bg.setCornerRadius(dp(8));
+        bg.setStroke(dp(1),Color.rgb(194,148,70));
         b.setBackgroundTintList(null);
         b.setBackground(bg);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
