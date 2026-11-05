@@ -1,5 +1,5 @@
-name: Build RoK Mobile Agent v0.2.8
-run-name: RoK Mobile Agent v0.2.8
+name: RoK Mobile Agent — Android compile and tests
+run-name: Validate Android source
 
 on:
   push:

@@ -1,4 +1,4 @@
-name: RoK Vision 0.3.0 — Android runtime smoke test
+name: RoK Mobile Agent — Android native vision and OCR tests
 on:
   push:
     branches:
@@ -30,7 +30,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Run AKAZE/RANSAC runtime test in Android emulator
+      - name: Run OpenCV, OCR and info-icon runtime tests in Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
