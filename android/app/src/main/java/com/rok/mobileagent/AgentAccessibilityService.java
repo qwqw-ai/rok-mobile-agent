@@ -518,7 +518,8 @@ public final class AgentAccessibilityService extends AccessibilityService {
                     } else {
                         explorerLog("Пропуск",point.index+
                                 ": нет заголовка и кнопки сведений");
-                        handler.postDelayed(()->explorerNext(session),300);
+                        explorerClearSelection(session,()->handler.postDelayed(
+                                ()->explorerNext(session),350));
                     }
                 });
             },"RoK-explorer-inspect").start();
@@ -592,34 +593,51 @@ public final class AgentAccessibilityService extends AccessibilityService {
         },550);
     }
 
-    private void explorerCloseDetail(long session,String openedId) {
+    /**
+     * Ported cleanup step from LocateBuildings.py: deselect at a neutral city
+     * position before probing another building. Unlike sending Android BACK
+     * blindly, this keeps the game in the foreground when no modal is open.
+     */
+    private void explorerClearSelection(long session,Runnable next) {
         if(!explorerActive(session))return;
-        if(!performGlobalAction(GLOBAL_ACTION_BACK)) {
-            finishExplorer(session,"Не удалось закрыть меню — поиск остановлен");
-            return;
-        }
-        handler.postDelayed(()->{
-            if(!explorerActive(session))return;
-            grabScreen(bitmap->new Thread(()->{
-                MenuTextOcr.Reading read=null;
-                try {read=menuOcr==null?null:menuOcr.identify(bitmap);}
-                catch(Exception error){Log.w("RoKExplorer","Cannot verify menu closed",error);}
-                finally {bitmap.recycle();}
-                final MenuTextOcr.Reading stillOpen=read;
-                handler.post(()->{
-                    if(!explorerActive(session))return;
-                    if(stillOpen!=null && (openedId==null ||
-                                          stillOpen.id.equals(openedId))) {
-                        finishExplorer(session,"Окно здания не закрылось, поиск остановлен");
+        int w=getResources().getDisplayMetrics().widthPixels;
+        int h=getResources().getDisplayMetrics().heightPixels;
+        explorerTap(session,Math.round(w*.81f),Math.round(h*.72f),next);
+    }
+
+    private void explorerCloseDetail(long session,String openedId) {
+        explorerClearSelection(session,()->handler.postDelayed(
+                ()->explorerCheckReturn(session,openedId,false),750));
+    }
+
+    private void explorerCheckReturn(long session,String openedId,boolean backAttempted) {
+        if(!explorerActive(session))return;
+        grabScreen(bitmap->new Thread(()->{
+            MenuTextOcr.Reading read=null;
+            try {read=menuOcr==null?null:menuOcr.identify(bitmap);}
+            catch(Exception error){Log.w("RoKExplorer","Cannot verify return to city",error);}
+            finally {bitmap.recycle();}
+            final MenuTextOcr.Reading stillOpen=read;
+            handler.post(()->{
+                if(!explorerActive(session))return;
+                if(stillOpen!=null && (openedId==null ||
+                                      stillOpen.id.equals(openedId))) {
+                    if(backAttempted) {
+                        finishExplorer(session,"Меню здания не закрылось — поиск остановлен");
+                    } else if(!performGlobalAction(GLOBAL_ACTION_BACK)) {
+                        finishExplorer(session,"Android не смог закрыть меню — поиск остановлен");
                     } else {
-                        handler.postDelayed(()->explorerNext(session),400);
+                        handler.postDelayed(()->
+                                explorerCheckReturn(session,openedId,true),850);
                     }
-                });
-            },"RoK-explorer-return").start(),error->{
-                if(explorerActive(session))
-                    finishExplorer(session,"Не удалось проверить возвращение в город");
+                } else {
+                    handler.postDelayed(()->explorerNext(session),350);
+                }
             });
-        },750);
+        },"RoK-explorer-return").start(),error->{
+            if(explorerActive(session))
+                finishExplorer(session,"Не удалось проверить возвращение в город");
+        });
     }
 
     public void findBuildingWithCameraAfterLaunch(String id) {

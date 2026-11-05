@@ -51,6 +51,7 @@ public final class MainActivity extends Activity {
     private final LinearLayout[] navPages=new LinearLayout[4];
     private final Button[] navTabs=new Button[4];
     private TextView mapStatusView;
+    private TextView explorerReportView;
     private ScrollView contentScroll;
     private String lastPreviewId;
     private long lastPreviewModified=-1;
@@ -215,6 +216,22 @@ public final class MainActivity extends Activity {
                 this::confirmCameraSearch));
         map.addView(button("Проверяемо открыть выбранное",this::confirmOpenSelectedBuilding));
         map.addView(button("Исследовать город и запомнить здания",this::confirmExploreCity));
+        explorerReportView=text("Журнал поиска появится после запуска",11,
+                Color.rgb(62,81,98));
+        explorerReportView.setTextIsSelectable(true);
+        map.addView(heading("Журнал исследования"));
+        map.addView(explorerReportView);
+        map.addView(button("Копировать журнал поиска",()->{
+            String journal=getSharedPreferences("agent",MODE_PRIVATE)
+                    .getString("explorer_events","");
+            android.content.ClipboardManager clipboard=
+                    (android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clipboard!=null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "RoK Explorer",journal));
+                toast("Журнал скопирован");
+            }
+        }));
         map.addView(text("Камера сдвигается только по твоей команде. "
                 +"Поиск не гарантирует результат или возврат к исходному виду.",
                 12,Color.rgb(105,75,47)));
@@ -875,6 +892,11 @@ public final class MainActivity extends Activity {
         String freshness = age < 0 ? "Свежая проверка отсутствует"
                 : age > 60 ? "УСТАРЕЛО (" + age + " с назад)"
                 : "Проверено " + age + " с назад";
+        if(explorerReportView!=null) {
+            String journal=prefs.getString("explorer_events","");
+            explorerReportView.setText(journal.isEmpty()?
+                    "Исследование ещё не запускалось":journal);
+        }
         String history = prefs.getString("diagnostic_events", "");
         int end = history.indexOf('\n');
         if (end > 0) history = history.substring(0, end);
