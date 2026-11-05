@@ -31,6 +31,8 @@ import com.rok.mobileagent.vision.ScreenDecisionEngine;
 import com.rok.mobileagent.vision.BuildingVisionEngine;
 import com.rok.mobileagent.vision.SceneLighting;
 import com.rok.mobileagent.vision.MenuTextOcr;
+import com.rok.mobileagent.vision.InfoButtonFinder;
+import com.rok.mobileagent.decision.CityProbePlan;
 import com.rok.mobileagent.decision.TaskPlanner;
 import com.rok.mobileagent.decision.TargetLockGate;
 import com.rok.mobileagent.diagnostics.EventJournal;
@@ -52,6 +54,11 @@ public final class AgentAccessibilityService extends AccessibilityService {
     private final MarkerTrackingGate markerGate=new MarkerTrackingGate();
     private final BuildingVisionEngine buildingVision=new BuildingVisionEngine();
     private MenuTextOcr menuOcr;
+    private InfoButtonFinder infoFinder;
+    private CityProbePlan cityProbePlan;
+    private boolean cityExplorerBusy, restoreTrackingAfterExplore;
+    private boolean explorerFoundTownHall, explorerFoundTavern;
+    private long cityExplorerSession;
     private String guidedTarget="townhall";
     private TargetLockGate.Reading guidedTapReading;
     private Bitmap cameraBeforeSwipe;
@@ -80,6 +87,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
         floatingPanel = new FloatingPanel(this);
         gameMarkers = new GameMarkerOverlay(this);
         menuOcr = new MenuTextOcr(this);
+        infoFinder = new InfoButtonFinder(this);
         handler.postDelayed(() -> {
             if (floatingPanel != null) floatingPanel.sync(onGame());
         }, 700);
@@ -362,6 +370,256 @@ public final class AgentAccessibilityService extends AccessibilityService {
             if(guidedOpenActive(ticket))
                 finishGuidedOpen(ticket,"Касание выполнено, но снимок меню не получен");
         });
+    }
+
+    /**
+     * Port of the open-source RoK building discovery workflow:
+     * grid tap -> inspect possible Info button -> open detail -> OCR title ->
+     * save verified historical position -> return to city -> repeat.
+     *
+     * No scene templates are required, no purchases or upgrades are pressed.
+     * Stops after at most 20 probe taps; never pans or changes the city zoom.
+     * Callback/session guards make the user STOP action authoritative.
+     */
+    public void startCityExplorerAfterLaunch() {
+        if(running || markerEditorBusy || markerScanning || guidedOpenBusy ||
+                cameraSearchBusy || cityExplorerBusy) {
+            status("Заверши текущую операцию перед исследованием города");
+            return;
+        }
+        final long session=++cityExplorerSession;
+        status("Исследование запустится через 5 секунд. Открой город; СТОП отменяет");
+        handler.postDelayed(()->{
+            if(session!=cityExplorerSession)return;
+            if(!onGame()){status("Исследование отменено: город не открыт");return;}
+            cityProbePlan=new CityProbePlan();
+            explorerFoundTownHall=false;explorerFoundTavern=false;
+            restoreTrackingAfterExplore=trackingEnabled;
+            if(trackingEnabled)disableMarkerTracking();
+            cityExplorerBusy=true;
+            getSharedPreferences("agent",MODE_PRIVATE).edit()
+                    .putString("explorer_events","").apply();
+            explorerLog("Начало","20 проверок, только игровая область");
+            explorerNext(session);
+        },5000);
+    }
+
+    private boolean explorerActive(long session) {
+        return cityExplorerBusy && session==cityExplorerSession && onGame()
+                && !running && !markerEditorBusy && !guidedOpenBusy &&
+                !cameraSearchBusy;
+    }
+
+    private void explorerLog(String state,String details) {
+        android.content.SharedPreferences prefs=getSharedPreferences("agent",MODE_PRIVATE);
+        String previous=prefs.getString("explorer_events","");
+        String journal=EventJournal.append(previous,System.currentTimeMillis(),state,details);
+        prefs.edit().putString("explorer_events",journal).apply();
+        Log.i("RoKExplorer",state+": "+details);
+    }
+
+    private void finishExplorer(long session,String message) {
+        if(session!=cityExplorerSession)return;
+        cityExplorerBusy=false;
+        cityProbePlan=null;
+        boolean restore=restoreTrackingAfterExplore;
+        restoreTrackingAfterExplore=false;
+        explorerLog("Итог",message);
+        if(restore && onGame() && !trackingEnabled)toggleMarkerTracking();
+        status(message);
+    }
+
+    private void explorerNext(long session) {
+        if(!explorerActive(session))return;
+        if(explorerFoundTownHall && explorerFoundTavern) {
+            finishExplorer(session,"Исследование завершено: подтверждены ратуша и таверна");
+            return;
+        }
+        if(cityProbePlan==null){finishExplorer(session,"Нет плана поиска");return;}
+        final CityProbePlan.Point point=cityProbePlan.next();
+        if(point==null) {
+            finishExplorer(session,"Исследование окончено: ратуша "+
+                    (explorerFoundTownHall?"подтверждена":"не найдена")+
+                    ", таверна "+(explorerFoundTavern?"подтверждена":"не найдена")+
+                    ". Подробности в журнале поиска");
+            return;
+        }
+        int w=getResources().getDisplayMetrics().widthPixels;
+        int h=getResources().getDisplayMetrics().heightPixels;
+        if(w<450 || h<250){finishExplorer(session,"Необычная геометрия экрана");return;}
+        final int x=Math.round(w*point.x), y=Math.round(h*point.y);
+        status("Исследование "+point.index+"/"+point.total+
+                ": проверяю объект ("+x+","+y+")");
+        explorerTap(session,x,y,()->handler.postDelayed(
+                ()->explorerInspect(session,point,x,y),850));
+    }
+
+    /** Tap at one bounded city or recognized info-button location only. */
+    private void explorerTap(long session,int x,int y,Runnable after) {
+        if(!explorerActive(session))return;
+        int w=getResources().getDisplayMetrics().widthPixels,
+            h=getResources().getDisplayMetrics().heightPixels;
+        if(x<w*.14f||x>w*.87f||y<h*.16f||y>h*.84f) {
+            finishExplorer(session,"Касание за пределами игровой области заблокировано");
+            return;
+        }
+        Path path=new Path();path.moveTo(x,y);
+        GestureDescription tap=new GestureDescription.Builder()
+                .addStroke(new GestureDescription.StrokeDescription(path,0,85)).build();
+        boolean panelHidden=floatingPanel!=null&&floatingPanel.suspend();
+        boolean pinsHidden=gameMarkers!=null&&gameMarkers.suspendPins();
+        GestureResultCallback callback=new GestureResultCallback() {
+            private void restore() {
+                if(floatingPanel!=null)floatingPanel.resume(panelHidden);
+                if(gameMarkers!=null)gameMarkers.resumePins(pinsHidden);
+            }
+            @Override public void onCompleted(GestureDescription description) {
+                restore();
+                if(explorerActive(session))after.run();
+            }
+            @Override public void onCancelled(GestureDescription description) {
+                restore();
+                if(explorerActive(session))
+                    finishExplorer(session,"Android отменил касание во время поиска");
+            }
+        };
+        if(!dispatchGesture(tap,callback,handler)) {
+            if(floatingPanel!=null)floatingPanel.resume(panelHidden);
+            if(gameMarkers!=null)gameMarkers.resumePins(pinsHidden);
+            finishExplorer(session,"Android не разрешил касание во время поиска");
+        }
+    }
+
+    private void explorerInspect(long session,CityProbePlan.Point point,int x,int y) {
+        if(!explorerActive(session))return;
+        grabScreen(bitmap->{
+            new Thread(()->{
+                MenuTextOcr.Reading direct=null;
+                InfoButtonFinder.Hit info=null;
+                try {
+                    direct=menuOcr==null?null:menuOcr.identify(bitmap);
+                    if(direct==null && infoFinder!=null)info=infoFinder.find(bitmap,x,y);
+                } catch(Exception err) {
+                    Log.w("RoKExplorer","Inspect after tap failed",err);
+                } finally {bitmap.recycle();}
+                final MenuTextOcr.Reading heading=direct;
+                final InfoButtonFinder.Hit action=info;
+                handler.post(()->{
+                    if(!explorerActive(session))return;
+                    if(heading!=null) {
+                        explorerLog("Меню",point.index+": заголовок "+heading.id);
+                        explorerConfirm(session,point,heading.id);
+                    } else if(action!=null) {
+                        explorerLog("Кнопка сведений",point.index+": оценка "+
+                                String.format(java.util.Locale.US,"%.3f",action.score));
+                        explorerTap(session,action.x,action.y,
+                                ()->handler.postDelayed(()->
+                                    explorerReadDetail(session,point),1050));
+                    } else {
+                        explorerLog("Пропуск",point.index+
+                                ": нет заголовка и кнопки сведений");
+                        handler.postDelayed(()->explorerNext(session),300);
+                    }
+                });
+            },"RoK-explorer-inspect").start();
+        },error->{
+            if(explorerActive(session))
+                finishExplorer(session,"Не удалось проверить выбранный объект: "+error);
+        });
+    }
+
+    private void explorerReadDetail(long session,CityProbePlan.Point point) {
+        if(!explorerActive(session))return;
+        grabScreen(bitmap->new Thread(()->{
+            MenuTextOcr.Reading read=null;
+            try {read=menuOcr==null?null:menuOcr.identify(bitmap);}
+            catch(Exception error){Log.w("RoKExplorer","Info panel OCR failed",error);}
+            finally {bitmap.recycle();}
+            final MenuTextOcr.Reading reading=read;
+            handler.post(()->{
+                if(!explorerActive(session))return;
+                if(reading==null) {
+                    explorerLog("Нет названия",point.index+": сведений недостаточно");
+                    explorerCloseDetail(session,null);
+                } else {
+                    explorerLog("Название",point.index+": "+reading.id+
+                            ", OCR "+reading.confidence);
+                    explorerConfirm(session,point,reading.id);
+                }
+            });
+        },"RoK-explorer-read").start(),error->{
+            if(explorerActive(session))
+                finishExplorer(session,"Не удалось прочитать окно сведений: "+error);
+        });
+    }
+
+    /** Double read from independent captures before committing identity. */
+    private void explorerConfirm(long session,CityProbePlan.Point point,String firstId) {
+        if(!explorerActive(session))return;
+        handler.postDelayed(()->{
+            if(!explorerActive(session))return;
+            grabScreen(bitmap->new Thread(()->{
+                MenuTextOcr.Reading read=null;
+                int width=bitmap.getWidth(),height=bitmap.getHeight();
+                try {read=menuOcr==null?null:menuOcr.identify(bitmap);}
+                catch(Exception error){Log.w("RoKExplorer","Independent OCR failed",error);}
+                finally {bitmap.recycle();}
+                final MenuTextOcr.Reading second=read;
+                handler.post(()->{
+                    if(!explorerActive(session))return;
+                    if(second==null||!firstId.equals(second.id)) {
+                        explorerLog("Сомнение",point.index+": название не подтвердилось");
+                        explorerCloseDetail(session,null);
+                        return;
+                    }
+                    if(!"townhall".equals(firstId)&&!"tavern".equals(firstId)) {
+                        explorerCloseDetail(session,null);
+                        return;
+                    }
+                    ConfirmedBuildingStore.record(this,firstId,point.x,point.y,width,height);
+                    if("townhall".equals(firstId))explorerFoundTownHall=true;
+                    if("tavern".equals(firstId))explorerFoundTavern=true;
+                    explorerLog("Подтверждено",point.index+": "+
+                            BuildingCatalog.get(firstId).label+
+                            "; координата наблюдения "+point.x+","+point.y);
+                    status("Подтверждено по названию: "+BuildingCatalog.get(firstId).label);
+                    explorerCloseDetail(session,firstId);
+                });
+            },"RoK-explorer-confirm").start(),error->{
+                if(explorerActive(session))
+                    finishExplorer(session,"Повторное чтение не удалось: "+error);
+            });
+        },550);
+    }
+
+    private void explorerCloseDetail(long session,String openedId) {
+        if(!explorerActive(session))return;
+        if(!performGlobalAction(GLOBAL_ACTION_BACK)) {
+            finishExplorer(session,"Не удалось закрыть меню — поиск остановлен");
+            return;
+        }
+        handler.postDelayed(()->{
+            if(!explorerActive(session))return;
+            grabScreen(bitmap->new Thread(()->{
+                MenuTextOcr.Reading read=null;
+                try {read=menuOcr==null?null:menuOcr.identify(bitmap);}
+                catch(Exception error){Log.w("RoKExplorer","Cannot verify menu closed",error);}
+                finally {bitmap.recycle();}
+                final MenuTextOcr.Reading stillOpen=read;
+                handler.post(()->{
+                    if(!explorerActive(session))return;
+                    if(stillOpen!=null && (openedId==null ||
+                                          stillOpen.id.equals(openedId))) {
+                        finishExplorer(session,"Окно здания не закрылось, поиск остановлен");
+                    } else {
+                        handler.postDelayed(()->explorerNext(session),400);
+                    }
+                });
+            },"RoK-explorer-return").start(),error->{
+                if(explorerActive(session))
+                    finishExplorer(session,"Не удалось проверить возвращение в город");
+            });
+        },750);
     }
 
     public void findBuildingWithCameraAfterLaunch(String id) {
@@ -1049,6 +1307,10 @@ public final class AgentAccessibilityService extends AccessibilityService {
         resumeMarkerTrackingAfterSearch=false;
         guidedOpenSession++;
         guidedOpenBusy=false;
+        cityExplorerSession++;
+        cityExplorerBusy=false;
+        cityProbePlan=null;
+        restoreTrackingAfterExplore=false;
         guidedTapReading=null;
         resumeMarkerTrackingAfterOpen=false;
         if(cameraBeforeSwipe!=null){cameraBeforeSwipe.recycle();cameraBeforeSwipe=null;}

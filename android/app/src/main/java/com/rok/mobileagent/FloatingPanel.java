@@ -44,7 +44,9 @@ public final class FloatingPanel {
                         String scanStatus=prefs.getString("status","");
             boolean markerStatus=scanStatus.startsWith("Найдено зданий:")
                     || scanStatus.startsWith("Поиск")
-                    || scanStatus.startsWith("Найдено:");
+                    || scanStatus.startsWith("Найдено:")
+                    || scanStatus.startsWith("Исследование")
+                    || scanStatus.startsWith("Подтверждено");
             if (stateText != null) stateText.setText(markerStatus
                     ? scanStatus : shortState(current));
             if (adviceText != null) adviceText.setText(
@@ -186,11 +188,9 @@ public final class FloatingPanel {
                 collapse();
                 service.toggleMarkerTracking();
             });
-            row(panel, "⌖ Камера", () -> {
+            row(panel, "⌖ Исследовать", () -> {
                 collapse();
-                String id=service.getSharedPreferences("agent", Context.MODE_PRIVATE)
-                        .getString("selected_building","townhall");
-                service.findBuildingWithCameraAfterLaunch(id);
+                service.startCityExplorerAfterLaunch();
             }, "♜ Открыть", () -> {
                 collapse();
                 String id=service.getSharedPreferences("agent",Context.MODE_PRIVATE)

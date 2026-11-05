@@ -147,6 +147,8 @@ public final class MainActivity extends Activity {
         }));
         overview.addView(button("⌖ Найти выбранное здание",this::confirmCameraSearch));
         overview.addView(button("♜ Открыть выбранное: ратуша / таверна", this::confirmOpenSelectedBuilding));
+        overview.addView(button("Автопоиск зданий по меню (до 20 проверок)",
+                this::confirmExploreCity));
         overview.addView(button("OCR: проверить открытое меню без касаний", () -> {
             AgentAccessibilityService svc=AgentAccessibilityService.instance();
             if(svc==null){toast("Включи сервис");return;}
@@ -212,6 +214,7 @@ public final class MainActivity extends Activity {
         map.addView(button("⌖ Найти выбранное здание — двигать камеру",
                 this::confirmCameraSearch));
         map.addView(button("Проверяемо открыть выбранное",this::confirmOpenSelectedBuilding));
+        map.addView(button("Исследовать город и запомнить здания",this::confirmExploreCity));
         map.addView(text("Камера сдвигается только по твоей команде. "
                 +"Поиск не гарантирует результат или возврат к исходному виду.",
                 12,Color.rgb(105,75,47)));
@@ -358,6 +361,23 @@ public final class MainActivity extends Activity {
         }
         if(contentScroll!=null)contentScroll.post(()->contentScroll.scrollTo(0,0));
     }
+    private void confirmExploreCity() {
+        new AlertDialog.Builder(this)
+                .setTitle("Автоматическое исследование города")
+                .setMessage("Агент проверит до 20 точек в центре города, " +
+                        "попытается открыть сведения о зданиях, прочитает название " +
+                        "и запомнит только дважды подтверждённую ратушу или таверну. " +
+                        "Камера не перемещается, строительство и покупки не выполняются. " +
+                        "Кнопка СТОП отменяет поиск.")
+                .setNegativeButton("Отмена",null)
+                .setPositiveButton("Исследовать",(d,w)->{
+                    AgentAccessibilityService svc=AgentAccessibilityService.instance();
+                    if(svc==null){toast("Включи специальные возможности");return;}
+                    svc.startCityExplorerAfterLaunch();
+                    openGame();
+                }).show();
+    }
+
     private void confirmOpenSelectedBuilding() {
         BuildingCatalog.Entry building=BuildingCatalog.get(selectedBuildingId);
         if(building==null)return;
