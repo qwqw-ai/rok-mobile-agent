@@ -62,9 +62,12 @@ public final class VerifiedCityExplorerRuntimeTest {
         canvas.drawText("Ратуша",370,149,paint);
         MenuTextOcr ocr=new MenuTextOcr(context);
         try {
-            MenuTextOcr.Reading reading=ocr.identify(screen);
+            MenuTextOcr.Reading reading=ocr.identifyQuick(screen);
             Assert.assertNotNull("Offline Russian OCR must read the menu title",reading);
             Assert.assertEquals("townhall",reading.id);
+            // Empty scene is not falsely labelled as either building.
+            screen.eraseColor(Color.rgb(58,107,65));
+            Assert.assertNull("Blank city has no title",ocr.identifyQuick(screen));
         } finally {ocr.close();screen.recycle();}
     }
 }

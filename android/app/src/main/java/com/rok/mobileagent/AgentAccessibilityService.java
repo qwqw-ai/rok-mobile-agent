@@ -497,7 +497,7 @@ public final class AgentAccessibilityService extends AccessibilityService {
                 MenuTextOcr.Reading direct=null;
                 InfoButtonFinder.Hit info=null;
                 try {
-                    direct=menuOcr==null?null:menuOcr.identify(bitmap);
+                    direct=menuOcr==null?null:menuOcr.identifyQuick(bitmap);
                     if(direct==null && infoFinder!=null)info=infoFinder.find(bitmap,x,y);
                 } catch(Exception err) {
                     Log.w("RoKExplorer","Inspect after tap failed",err);

@@ -58,29 +58,61 @@ public final class MenuTextOcr {
         return initialized;
     }
 
-    /** Must run off the main thread. Returns null when identity is not proven. */
+    /**
+     * Targeted OCR, not a giant screenshot crop. On sparse game screens
+     * Tesseract PSM_AUTO often misses a single heading; small header ROIs
+     * with PSM_SINGLE_BLOCK are dramatically more reliable.
+     */
     public synchronized Reading identify(Bitmap frame) {
+        return recognize(frame,true);
+    }
+
+    /** Faster read when only the selected-building banner should be visible. */
+    public synchronized Reading identifyQuick(Bitmap frame) {
+        return recognize(frame,false);
+    }
+
+    private Reading recognize(Bitmap frame,boolean includeDialogFallback) {
         if(frame==null||frame.isRecycled()||!ready())return null;
-        // Crop central dialogue/title area to avoid HUD, quest list and shortcut labels.
-        int w=frame.getWidth(),h=frame.getHeight();
-        int left=Math.round(w*.12f),top=Math.round(h*.10f);
-        int right=Math.round(w*.89f),bottom=Math.round(h*.72f);
-        if(right<=left||bottom<=top)return null;
-        Bitmap crop=Bitmap.createBitmap(frame,left,top,right-left,bottom-top);
-        try {
-            api.setImage(crop);
-            String text=api.getUTF8Text();
-            int confidence=api.meanConfidence();
-            api.clear();
-            String id=BuildingNameResolver.resolve(text);
-            if(id==null||confidence<40)return null;
-            return new Reading(id,confidence,text);
-        } catch(RuntimeException e) {
-            Log.w("RoKOCR","OCR failed on building menu",e);
-            return null;
-        } finally {
-            crop.recycle();
+        // Ordered from the high-value selected-building title band to
+        // broad detailed-information menus. Width/height are fractions.
+        final float[][] boxes=includeDialogFallback
+            ?new float[][]{
+                {.20f,.11f,.80f,.34f},
+                {.26f,.12f,.74f,.30f},
+                {.18f,.23f,.83f,.55f},
+                {.12f,.10f,.89f,.72f}
+            }
+            :new float[][]{
+                {.20f,.11f,.80f,.34f},
+                {.26f,.12f,.74f,.30f}
+            };
+        for(int i=0;i<boxes.length;i++) {
+            float[] rect=boxes[i];
+            int left=Math.round(frame.getWidth()*rect[0]);
+            int top=Math.round(frame.getHeight()*rect[1]);
+            int right=Math.round(frame.getWidth()*rect[2]);
+            int bottom=Math.round(frame.getHeight()*rect[3]);
+            if(right<=left||bottom<=top)continue;
+            Bitmap crop=Bitmap.createBitmap(frame,left,top,right-left,bottom-top);
+            try {
+                api.setPageSegMode(i<2 ? TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+                                        : TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT);
+                api.setImage(crop);
+                String text=api.getUTF8Text();
+                int confidence=api.meanConfidence();
+                api.clear();
+                String id=BuildingNameResolver.resolve(text);
+                if(id!=null&&confidence>=40)
+                    return new Reading(id,confidence,text);
+            } catch(RuntimeException error) {
+                Log.w("RoKOCR","Cannot read header ROI "+i,error);
+                try {api.clear();}catch(RuntimeException ignored){}
+            } finally {
+                crop.recycle();
+            }
         }
+        return null;
     }
 
     public synchronized void close() {
