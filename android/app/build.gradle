@@ -55,31 +55,3 @@ tasks.register('prepareOcrAssets') {
     }
 }
 tasks.named('preBuild').configure { dependsOn tasks.named('prepareOcrAssets') }
-
-// The upstream RoK bot uses its game's Information button as a bridge to OCR.
-// Keep this optional reference offline after bundling it at BUILD time.
-def legacyRokSha='bf747a23c403b7ccb9ee9f05368db85f7943f506'
-tasks.register('prepareLegacyRokAssets') {
-    def outputDir=file('src/main/assets/legacy_rok')
-    outputs.files(['building_info_button.png','building_info_button_2.png']
-        .collect { new File(outputDir,it) })
-    doLast {
-        outputDir.mkdirs()
-        ['building_info_button.png','building_info_button_2.png'].each { name ->
-            def out=new File(outputDir,name)
-            if(out.isFile()&&out.length()>700)return
-            def tmp=new File(outputDir,name+'.partial')
-            def src='https://raw.githubusercontent.com/yuceltoluyag/Rise-of-Kingdoms-Bot/'+
-                    legacyRokSha+'/resource/'+name
-            def conn=new URL(src).openConnection()
-            conn.connectTimeout=20000
-            conn.readTimeout=120000
-            conn.inputStream.withCloseable { input ->
-                tmp.withOutputStream { output -> output << input }
-            }
-            if(tmp.length()<700 || !tmp.renameTo(out))
-                throw new GradleException('Cannot package reference icon '+name)
-        }
-    }
-}
-tasks.named('preBuild').configure { dependsOn tasks.named('prepareLegacyRokAssets') }
